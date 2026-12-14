@@ -856,6 +856,13 @@ export interface AgentSessionStopResponse {
 	cancelRequested: boolean;
 }
 
+export interface AgentWakeupTimerDto {
+	id: string;
+	wakeAt: string;
+	reason: string;
+	createdAt: string;
+}
+
 /**
  * Integration type for n8n Chat. Preview injects its tools per run. A configured
  * channel entry enables production chat after publish.
