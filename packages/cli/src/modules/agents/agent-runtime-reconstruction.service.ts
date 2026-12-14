@@ -1931,6 +1931,16 @@ export class AgentRuntimeReconstructionService {
 			this.attachWriteTodosTool(agent, agentId);
 		}
 		agent.tool(createMarkSessionFailedTool());
+		const { AgentWakeupTimerService } = await import('./scheduling/agent-wakeup-timer.service.js');
+		const { createWakeupTimersTool } = await import('./scheduling/wakeup-timer-tools.js');
+		throwIfAborted(params.abortSignal);
+		agent.tool(
+			createWakeupTimersTool({
+				agentId,
+				projectId,
+				wakeupTimerService: Container.get(AgentWakeupTimerService),
+			}),
+		);
 		if (params.feedbackToolEnabled) {
 			agent.tool(
 				createSendFeedbackTool({

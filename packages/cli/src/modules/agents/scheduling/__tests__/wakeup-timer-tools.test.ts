@@ -1,0 +1,136 @@
+import type { ToolContext } from '@n8n/agents';
+import { mock } from 'vitest-mock-extended';
+
+import type { AgentWakeupTimer } from '../../entities/agent-wakeup-timer.entity';
+import type { AgentWakeupTimerService } from '../agent-wakeup-timer.service';
+import { createWakeupTimersTool } from '../wakeup-timer-tools';
+
+describe('createWakeupTimersTool', () => {
+	const now = new Date('2026-12-14T12:00:00.000Z');
+	let wakeupTimerService: ReturnType<typeof mock<AgentWakeupTimerService>>;
+
+	const makeCtx = (persistence?: ToolContext['persistence']): ToolContext =>
+		({
+			persistence,
+		}) as unknown as ToolContext;
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.setSystemTime(now);
+		wakeupTimerService = mock<AgentWakeupTimerService>();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('rejects when no persisted session is active', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await tool.handler({ action: 'list' }, makeCtx(undefined));
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'Wakeup timers require a persisted conversation session; none is active.',
+		});
+	});
+
+	it('rejects inside scheduled task sessions', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await tool.handler(
+			{ action: 'schedule', delaySeconds: 600, reason: 'Check again' },
+			makeCtx({ threadId: 'task-thread-1', resourceId: 'task:task-1' }),
+		);
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'Wakeup timers are not available inside scheduled task sessions.',
+		});
+	});
+
+	it('rejects schedule calls that provide both delaySeconds and wakeAt', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await tool.handler(
+			{
+				action: 'schedule',
+				delaySeconds: 600,
+				wakeAt: '2026-12-14T12:30:00.000Z',
+				reason: 'Check status',
+			},
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'Provide either delaySeconds or wakeAt, not both.',
+		});
+	});
+
+	it('schedules a timer from delaySeconds and returns its id and ISO timestamp', async () => {
+		const expectedWakeAt = new Date('2026-12-14T12:30:00.000Z');
+		wakeupTimerService.scheduleWakeup.mockResolvedValue({
+			id: 'timer-1',
+			wakeAt: expectedWakeAt,
+			reason: 'Follow up in 30 minutes',
+		} as AgentWakeupTimer);
+
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await tool.handler(
+			{ action: 'schedule', delaySeconds: 1800, reason: 'Follow up in 30 minutes' },
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+
+		expect(result).toEqual({
+			status: 'scheduled',
+			timerId: 'timer-1',
+			wakeAt: '2026-12-14T12:30:00.000Z',
+			reason: 'Follow up in 30 minutes',
+		});
+		expect(wakeupTimerService.scheduleWakeup).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				resourceId: 'draft-chat:user-1',
+				wakeAt: expectedWakeAt,
+				reason: 'Follow up in 30 minutes',
+			}),
+		);
+	});
+
+	it('cancels all pending timers when all: true is passed', async () => {
+		wakeupTimerService.cancelAllForThread.mockResolvedValue(2);
+
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await tool.handler(
+			{ action: 'cancel', all: true },
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+
+		expect(result).toEqual({ status: 'ok', cancelledCount: 2 });
+	});
+});

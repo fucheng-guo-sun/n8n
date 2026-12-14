@@ -14,6 +14,7 @@ import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentQueuedTestStreamService } from './agent-queued-test-stream.service';
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
+import { AgentWakeupTimerService } from './scheduling/agent-wakeup-timer.service';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 
 @Service()
@@ -29,6 +30,7 @@ export class AgentSessionStopService {
 		private readonly attachments: AgentChatAttachmentService,
 		private readonly threads: AgentExecutionThreadRepository,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
+		private readonly wakeupTimerService?: AgentWakeupTimerService,
 	) {}
 
 	async stopSession(
@@ -49,7 +51,11 @@ export class AgentSessionStopService {
 
 		const { executionIds, queueIds, attachmentIds } =
 			await this.messageQueue.prepareSessionStop(threadId);
-		if (executionIds.length === 0 && queueIds.length === 0) return { cancelRequested: false };
+		const cancelledWakeups =
+			(await this.wakeupTimerService?.cancelAllForThread(threadId, { projectId, agentId })) ?? 0;
+		if (executionIds.length === 0 && queueIds.length === 0 && cancelledWakeups === 0) {
+			return { cancelRequested: false };
+		}
 
 		void this.goalBasedTelemetry.trackUserStoppedRun({
 			agentId,
@@ -115,6 +121,7 @@ export class AgentSessionStopService {
 					await this.publisher.publishCommand({ command: 'stop-agent-session', payload });
 				if (thread.agentId)
 					await this.chatExecutionService.cancelProjectSessionWork(thread.agentId, thread.id);
+				await this.wakeupTimerService?.cancelAllForThread(thread.id);
 			} catch (error) {
 				if (!(error instanceof NotFoundError)) throw error;
 			}

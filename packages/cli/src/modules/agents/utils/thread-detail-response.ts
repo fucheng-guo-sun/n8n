@@ -9,7 +9,7 @@ import { canContinueThreadInPreview } from './agent-thread-access';
  * source, and whether the user can continue the thread in Preview.
  */
 export function toThreadDetailResponse(
-	{ thread, executions }: ThreadDetail,
+	{ thread, executions, pendingWakeups }: ThreadDetail,
 	{
 		userId,
 		isSystemAgent,
@@ -25,5 +25,6 @@ export function toThreadDetailResponse(
 		thread: { ...publicThread, ...access, source: source ?? null },
 		executions,
 		memory,
+		pendingWakeups: pendingWakeups ?? [],
 	};
 }

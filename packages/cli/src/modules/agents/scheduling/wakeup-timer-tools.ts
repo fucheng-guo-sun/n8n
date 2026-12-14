@@ -1,0 +1,162 @@
+import type { BuiltTool } from '@n8n/agents';
+import { Tool } from '@n8n/agents/tool';
+import { z } from 'zod';
+
+import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
+import { hostMetadataExecutionId } from '../types/agent-queued-message';
+import { isTaskRunMemoryResourceId } from '../utils/agent-memory-scope';
+import type { AgentWakeupTimerService } from './agent-wakeup-timer.service';
+
+export const WAKEUP_TIMERS_TOOL_NAME = 'wakeup_timers';
+
+export interface WakeupTimerToolsOptions {
+	agentId: string;
+	projectId: string;
+	wakeupTimerService: AgentWakeupTimerService;
+}
+
+const wakeupTimersInputSchema = z.discriminatedUnion('action', [
+	z.object({
+		action: z.literal('schedule'),
+		delaySeconds: z
+			.number()
+			.positive()
+			.optional()
+			.describe(
+				'Seconds from now until wakeup (e.g. 1800 for 30 minutes). Provide either delaySeconds or wakeAt.',
+			),
+		wakeAt: z
+			.string()
+			.optional()
+			.describe(
+				'ISO-8601 timestamp when the agent should wake up (e.g. "2026-12-14T15:30:00Z"). Provide either delaySeconds or wakeAt.',
+			),
+		reason: z
+			.string()
+			.min(1)
+			.describe('What to check, follow up on, or report to the user when the timer fires.'),
+	}),
+	z.object({
+		action: z.literal('list'),
+	}),
+	z.object({
+		action: z.literal('cancel'),
+		timerId: z
+			.string()
+			.min(1)
+			.optional()
+			.describe('ID of a specific pending wakeup timer to cancel.'),
+		all: z
+			.boolean()
+			.optional()
+			.describe('Set true to cancel all pending wakeup timers for this session.'),
+	}),
+]);
+
+export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltTool {
+	return new Tool(WAKEUP_TIMERS_TOOL_NAME)
+		.description(
+			'Schedule, list, or cancel future wakeup timers for the current session so you can check back on work or alert the user later.',
+		)
+		.systemInstruction(
+			'Use wakeup_timers when you need to check back on something later, poll an external process after a delay, or follow up with the user at a future time. After scheduling a wakeup timer, let the user know when you will check back and finish your current turn so the conversation stays responsive. The user can keep chatting with you while a timer is pending, and you can list or cancel timers if they are no longer needed.',
+		)
+		.input(wakeupTimersInputSchema)
+		.handler(async (input, ctx) => {
+			const threadId = ctx.persistence?.threadId;
+			const resourceId = ctx.persistence?.resourceId;
+			if (!threadId || !resourceId) {
+				return {
+					status: 'rejected',
+					note: 'Wakeup timers require a persisted conversation session; none is active.',
+				};
+			}
+
+			if (isTaskRunMemoryResourceId(resourceId)) {
+				return {
+					status: 'rejected',
+					note: 'Wakeup timers are not available inside scheduled task sessions.',
+				};
+			}
+
+			if (input.action === 'list') {
+				const timers = await options.wakeupTimerService.listPendingForThread(threadId);
+				return {
+					status: 'ok',
+					timers: timers.map((timer) => ({
+						timerId: timer.id,
+						wakeAt: timer.wakeAt.toISOString(),
+						reason: timer.reason,
+					})),
+				};
+			}
+
+			if (input.action === 'cancel') {
+				if (input.all) {
+					const cancelledCount = await options.wakeupTimerService.cancelAllForThread(threadId, {
+						projectId: options.projectId,
+						agentId: options.agentId,
+					});
+					return { status: 'ok', cancelledCount };
+				}
+				if (!input.timerId) {
+					return {
+						status: 'rejected',
+						note: 'Provide either timerId or all: true when cancelling wakeup timers.',
+					};
+				}
+				const cancelled = await options.wakeupTimerService.cancelWakeup(input.timerId, threadId);
+				return cancelled
+					? { status: 'ok', timerId: input.timerId, cancelled: true }
+					: { status: 'not_found', timerId: input.timerId, cancelled: false };
+			}
+
+			// action === 'schedule'
+			if (input.delaySeconds !== undefined && input.wakeAt !== undefined) {
+				return {
+					status: 'rejected',
+					note: 'Provide either delaySeconds or wakeAt, not both.',
+				};
+			}
+
+			let wakeAt: Date;
+			if (input.delaySeconds !== undefined) {
+				wakeAt = new Date(Date.now() + input.delaySeconds * 1000);
+			} else if (input.wakeAt !== undefined) {
+				wakeAt = new Date(input.wakeAt);
+			} else {
+				return {
+					status: 'rejected',
+					note: 'Provide either delaySeconds or wakeAt to schedule a wakeup timer.',
+				};
+			}
+
+			const sandboxScope = decodeAgentSandboxHostMetadata(ctx.persistence?.hostMetadata);
+			const executionId = hostMetadataExecutionId(ctx.persistence?.hostMetadata) ?? null;
+
+			try {
+				const timer = await options.wakeupTimerService.scheduleWakeup({
+					threadId,
+					agentId: options.agentId,
+					projectId: options.projectId,
+					resourceId,
+					principalHash: sandboxScope?.principalHash ?? null,
+					executionId,
+					wakeAt,
+					reason: input.reason,
+				});
+				return {
+					status: 'scheduled',
+					timerId: timer.id,
+					wakeAt: timer.wakeAt.toISOString(),
+					reason: timer.reason,
+				};
+			} catch (error) {
+				return {
+					status: 'rejected',
+					note: error instanceof Error ? error.message : 'Failed to schedule wakeup timer.',
+				};
+			}
+		})
+		.build();
+}

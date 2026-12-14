@@ -8,6 +8,7 @@ import type {
 	AgentSessionLatestActivity,
 	AgentSessionStatus,
 	AgentTokenUsage,
+	AgentWakeupTimerDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { StorageLocation } from '@n8n/blob-storage';
@@ -83,6 +84,7 @@ import {
 	type AgentSessionMode,
 } from './utils/agent-thread-access';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
+import { AgentWakeupTimerRepository } from './repositories/agent-wakeup-timer.repository';
 import type { AgentExecutionThreadMetadata } from './repositories/agent-execution-thread.repository';
 import {
 	AgentExecutionRepository,
@@ -158,6 +160,7 @@ interface TimelineSnapshotParams extends AgentExecutionLogRef {
 export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
+	pendingWakeups?: AgentWakeupTimerDto[];
 }
 
 /** One page of a thread's turns, oldest first. */
@@ -177,6 +180,7 @@ export interface ThreadListItem
 	source: string | null;
 	failureSummary: ThreadFailureSummary | null;
 	status: AgentSessionStatus | null;
+	nextWakeAt?: string | null;
 	latestActivity?: AgentSessionLatestActivity | null;
 }
 
@@ -236,6 +240,7 @@ export class AgentExecutionService {
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly traceCollection: AgentTraceCollectionService,
 		private readonly eventService: EventService,
+		private readonly wakeupTimerRepository?: AgentWakeupTimerRepository,
 	) {}
 
 	async startExecutionRecording(
@@ -864,6 +869,7 @@ export class AgentExecutionService {
 			this.agentChatAttachmentService.deleteStoredData(refs.attachmentBinaryDataIds, { threadId }),
 			this.deleteThreadExecutionLogs(agentId, threadId, refs.executionLogs),
 			this.clearSessionBindings(threadId, boundThreadIds),
+			this.cancelDeletedThreadWakeups(threadId),
 		]);
 		return true;
 	}
@@ -1076,6 +1082,21 @@ export class AgentExecutionService {
 		return await this.agentExecutionThreadRepository.countN8nChatThreadsByAgent(userId, projectIds);
 	}
 
+	private async cancelDeletedThreadWakeups(threadId: string): Promise<void> {
+		try {
+			const { Container } = await import('@n8n/di');
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService).cancelAllForThread(threadId);
+		} catch (error) {
+			this.logger.warn('Failed to deprovision wakeup timers for deleted thread', {
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
 	private async toThreadListItems(
 		threads: AgentExecutionThread[],
 		userId: string,
@@ -1083,19 +1104,26 @@ export class AgentExecutionService {
 	): Promise<ThreadListItem[]> {
 		if (threads.length === 0) return [];
 		const threadIds = threads.map((t) => t.id);
-		const [previews, sourceMap, failureSummaryMap, latestExecutionMap] = await Promise.all([
-			this.findFirstMessagePreviews(threads),
-			this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
-			this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
-			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
-				includeTimeline: includeActivity,
-			}),
-		]);
+		const [previews, sourceMap, failureSummaryMap, latestExecutionMap, nextWakeupMap] =
+			await Promise.all([
+				this.findFirstMessagePreviews(threads),
+				this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
+				this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
+				this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
+					includeTimeline: includeActivity,
+				}),
+				this.wakeupTimerRepository?.findNextPendingByThreadIds(threadIds) ??
+					Promise.resolve(new Map()),
+			]);
 
 		return threads.map((thread) => {
 			const { ownerId: _ownerId, accessScope: _accessScope, owner: _owner, ...t } = thread;
 			const source = sourceMap.get(t.id) ?? null;
 			const latestExecution = latestExecutionMap.get(t.id);
+			const nextWakeup = nextWakeupMap.get(t.id);
+			const baseStatus = toSessionStatus(latestExecution?.status);
+			const status: AgentSessionStatus | null =
+				baseStatus === 'running' ? 'running' : nextWakeup ? 'waiting' : baseStatus;
 			return {
 				...t,
 				canContinueInPreview: canContinueThreadInPreview(
@@ -1107,7 +1135,8 @@ export class AgentExecutionService {
 				firstMessage: previews.get(t.id) ?? null,
 				source,
 				failureSummary: failureSummaryMap.get(t.id) ?? null,
-				status: toSessionStatus(latestExecution?.status),
+				status,
+				nextWakeAt: nextWakeup ? nextWakeup.nextWakeAt.toISOString() : null,
 				latestActivity:
 					latestExecution?.status === 'running'
 						? latestSessionActivity(latestExecution.timeline)
@@ -1130,10 +1159,19 @@ export class AgentExecutionService {
 		if (!thread) return null;
 		if (!threadBelongsTo(thread, projectId, agentId, userId)) return null;
 
-		const executions = await this.agentExecutionRepository.findByThreadIdOrdered(threadId);
+		const [executions, pendingTimers] = await Promise.all([
+			this.agentExecutionRepository.findByThreadIdOrdered(threadId),
+			this.wakeupTimerRepository?.findPendingByThread(threadId) ?? Promise.resolve([]),
+		]);
 		await this.hydrateExecutionInputs(executions, thread.agentName, agentId);
 		await this.hydrateTimelines(agentId, threadId, executions);
-		return { thread, executions };
+		const pendingWakeups: AgentWakeupTimerDto[] = pendingTimers.map((timer) => ({
+			id: timer.id,
+			wakeAt: timer.wakeAt.toISOString(),
+			reason: timer.reason,
+			createdAt: timer.createdAt.toISOString(),
+		}));
+		return { thread, executions, pendingWakeups };
 	}
 
 	/**
