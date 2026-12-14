@@ -60,6 +60,8 @@ function formatTokenTooltip(thread: AgentExecutionThread): string {
 
 function getStatusIcon(status: AgentSessionStatus): IconName {
 	switch (status) {
+		case 'waiting':
+			return 'clock';
 		case 'succeeded':
 			return 'circle-check';
 		case 'error':
@@ -79,6 +81,7 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 			return 'success';
 		case 'error':
 			return 'danger';
+		case 'waiting':
 		case 'awaiting':
 			return 'secondary';
 		case 'cancelled':
@@ -87,6 +90,11 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 		default:
 			return 'text-base';
 	}
+}
+
+function formatWakeTime(iso: string): string {
+	const { date, time } = convertToDisplayDate(iso);
+	return `${date} ${time.slice(0, 5)}`;
 }
 
 function failureMessage(thread: AgentExecutionThread): string {
@@ -98,6 +106,8 @@ function statusLabel(status: AgentSessionStatus): string {
 	switch (status) {
 		case 'running':
 			return i18n.baseText('agentSessions.status.running');
+		case 'waiting':
+			return i18n.baseText('agentSessions.status.waiting');
 		case 'succeeded':
 			return i18n.baseText('agentSessions.status.succeeded');
 		case 'error':
@@ -300,6 +310,17 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				</RouterLink>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">
+				<N8nBadge
+					v-if="row.thread.status === 'waiting' && row.thread.nextWakeAt"
+					leading-icon="clock"
+					data-test-id="agent-session-wake-pill"
+				>
+					{{
+						i18n.baseText('agentSessions.waiting.wakeAt', {
+							interpolate: { time: formatWakeTime(row.thread.nextWakeAt) },
+						})
+					}}
+				</N8nBadge>
 				<N8nBadge
 					:leading-icon="originPresentation(row.thread).icon"
 					data-test-id="agent-session-origin-pill"

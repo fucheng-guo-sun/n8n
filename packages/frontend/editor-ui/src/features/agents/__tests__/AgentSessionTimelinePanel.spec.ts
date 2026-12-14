@@ -858,4 +858,27 @@ describe('AgentSessionTimelinePanel', () => {
 			expect(wrapper.find(budgetCard).exists()).toBe(true);
 		});
 	});
+
+	it('renders the waiting banner with scheduled wake time and emits stop when clicked', async () => {
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			pendingWakeups: [
+				{
+					id: 'timer-1',
+					wakeAt: '2026-12-14T12:30:00.000Z',
+					reason: 'Check deployment status in 30 minutes',
+					createdAt: '2026-12-14T12:00:00.000Z',
+				},
+			],
+		});
+		const wrapper = mountPanel({ canStop: true });
+		await flushPromises();
+
+		const banner = wrapper.get('[data-test-id="agent-session-waiting-banner"]');
+		expect(banner.text()).toContain('Check deployment status in 30 minutes');
+		expect(wrapper.find('[data-test-id="agent-session-waiting-time"]').exists()).toBe(true);
+
+		await wrapper.get('[data-test-id="agent-session-waiting-stop"]').trigger('click');
+		expect(wrapper.emitted('stop')).toHaveLength(1);
+	});
 });

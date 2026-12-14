@@ -10,8 +10,10 @@ import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import type {
 	AgentExecution,
+	AgentWakeupTimerDto,
 	ThreadDetail,
 } from '@/features/agents/composables/useAgentThreadsApi';
+import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import AgentBudgetNoticeCard from '@/features/agents/components/AgentBudgetNoticeCard.vue';
 import { isBudgetStopCode, type BudgetAmountField } from '@/features/agents/utils/budget-config';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
@@ -48,7 +50,7 @@ import type {
 import { parseApprovalInput } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { ApprovalInput, ApprovalResume } from '@/features/ai/shared/agentsChat/types';
 import { useI18n } from '@n8n/i18n';
-import { N8nIcon, N8nInput, type BadgeVariant } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nText, type BadgeVariant } from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	computed,
@@ -72,6 +74,8 @@ const props = defineProps<{
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	/** The chat routes of the thread. System agents, such as the Assistant, use 'system'. */
 	channel?: AgentChatChannel;
+	canStop?: boolean;
+	stopLoading?: boolean;
 }>();
 
 // Hands the loaded thread detail up so an enclosing view (the standalone
@@ -79,6 +83,7 @@ const props = defineProps<{
 // fetch. Emitted `null` at the start of every load to reset that header.
 const emit = defineEmits<{
 	loaded: [detail: ThreadDetail | null];
+	stop: [];
 }>();
 
 const i18n = useI18n();
@@ -106,6 +111,7 @@ const projectId = computed(() => props.projectId);
 
 const executions = ref<AgentExecution[]>([]);
 const memory = ref<AgentThreadMemoryDto>();
+const pendingWakeups = ref<AgentWakeupTimerDto[]>([]);
 const loading = ref(true);
 const selectedIndex = ref<number | null>(null);
 const highlightedIndex = ref<number | null>(null);
@@ -398,6 +404,7 @@ function loadThreadDetail() {
 	pendingApprovalRunIds.value = new Set();
 	executions.value = [];
 	memory.value = undefined;
+	pendingWakeups.value = [];
 	selectedFilters.value = new Set();
 	searchQuery.value = '';
 	selectTimelineItem(null);
@@ -431,6 +438,7 @@ async function fetchThreadDetail(initial: boolean) {
 		const selectedKey = !initial && selectedItem.value ? timelineItemKey(selectedItem.value) : null;
 		executions.value = result.executions;
 		memory.value = result.memory;
+		pendingWakeups.value = result.pendingWakeups ?? [];
 		if (
 			pendingApprovalIdentity.value === identity &&
 			result.executions.at(-1)?.status !== 'awaiting'
@@ -513,6 +521,13 @@ watch([() => props.projectId, () => props.agentId, () => props.threadId], loadTh
 
 const searchInput = useTemplateRef<HTMLInputElement | null>('searchInput');
 
+const nextPendingWakeup = computed(() => pendingWakeups.value[0] ?? null);
+
+function formatWakeTime(iso: string): string {
+	const { date, time } = convertToDisplayDate(iso);
+	return `${date} ${time.slice(0, 5)}`;
+}
+
 useKeybindings({
 	'/': {
 		disabled: () => searchInput.value?.disabled ?? false,
@@ -554,6 +569,49 @@ useKeybindings({
 			:selected-index="highlightedIndex"
 			@select="onChartSelect"
 		/>
+		<div
+			v-if="!loading && nextPendingWakeup"
+			:class="$style.waitingBanner"
+			data-test-id="agent-session-waiting-banner"
+		>
+			<div :class="$style.waitingBannerContent">
+				<div :class="$style.waitingBannerHeader">
+					<N8nIcon icon="clock" color="secondary" size="medium" />
+					<N8nText step="sm" bold color="text-dark">
+						{{ i18n.baseText('agentSessions.waiting.bannerTitle') }}
+					</N8nText>
+					<N8nText step="sm" color="text-light" data-test-id="agent-session-waiting-time">
+						{{
+							i18n.baseText('agentSessions.waiting.scheduledFor', {
+								interpolate: { time: formatWakeTime(nextPendingWakeup.wakeAt) },
+							})
+						}}
+					</N8nText>
+					<N8nText v-if="pendingWakeups.length > 1" step="sm" color="text-light">
+						{{
+							i18n.baseText('agentSessions.waiting.moreCount', {
+								interpolate: { count: String(pendingWakeups.length - 1) },
+							})
+						}}
+					</N8nText>
+				</div>
+				<N8nText step="sm" color="text-base" :class="$style.waitingReason">
+					{{ nextPendingWakeup.reason }}
+				</N8nText>
+			</div>
+			<N8nButton
+				v-if="props.canStop"
+				variant="subtle"
+				size="small"
+				icon="square"
+				:loading="props.stopLoading"
+				:disabled="props.stopLoading"
+				data-test-id="agent-session-waiting-stop"
+				@click="emit('stop')"
+			>
+				{{ i18n.baseText('agentSessions.stop') }}
+			</N8nButton>
+		</div>
 		<div :class="$style.section">
 			<div v-if="loading" :class="$style.loading">
 				{{ i18n.baseText('generic.loadingEllipsis') }}
@@ -623,6 +681,37 @@ useKeybindings({
 	box-shadow: var(--shadow--xs);
 }
 
+.waitingBanner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+	width: 100%;
+	max-width: var(--n8n-session-panel--container-width, none);
+	margin: 0 auto;
+	padding: var(--spacing--xs) var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius);
+	background-color: var(--color--background--light-3);
+	flex-shrink: 0;
+}
+.waitingBannerContent {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	min-width: 0;
+}
+.waitingBannerHeader {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--spacing--2xs);
+}
+.waitingReason {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .section {
 	display: flex;
 	flex-direction: column;
