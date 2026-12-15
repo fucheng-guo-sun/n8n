@@ -279,4 +279,18 @@ describe('ScheduledTaskManager', () => {
 		// @ts-expect-error Private property
 		expect(manager.logInterval).toBeUndefined();
 	});
+
+	it('registers and deregisters one-off tasks with registerOnce', () => {
+		const group: ScheduledTaskGroup = { type: 'agent-wakeup-timer', id: 'thread-1' };
+		const futureDate = new Date(Date.now() + 60_000);
+		const pastDate = new Date(Date.now() - 60_000);
+
+		expect(scheduledTaskManager.registerOnce(group, 'timer-past', pastDate, onTick)).toBe(false);
+		expect(scheduledTaskManager.registerOnce(group, 'timer-1', futureDate, onTick)).toBe(true);
+		expect(scheduledTaskManager.registerOnce(group, 'timer-1', futureDate, onTick)).toBe(false);
+		expect(scheduledTaskManager.hasTarget(group, 'timer-1')).toBe(true);
+
+		scheduledTaskManager.deregisterTarget(group, 'timer-1');
+		expect(scheduledTaskManager.hasTarget(group, 'timer-1')).toBe(false);
+	});
 });
