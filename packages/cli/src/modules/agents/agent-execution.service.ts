@@ -85,6 +85,7 @@ import {
 } from './utils/agent-thread-access';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
 import { AgentWakeupTimerRepository } from './repositories/agent-wakeup-timer.repository';
+import { wakeupTargetThreadId } from './scheduling/agent-wakeup-timer-job';
 import type { AgentExecutionThreadMetadata } from './repositories/agent-execution-thread.repository';
 import {
 	AgentExecutionRepository,
@@ -1173,7 +1174,7 @@ export class AgentExecutionService {
 		const [executions, pendingTimers, firedTimers] = await Promise.all([
 			this.agentExecutionRepository.findByThreadIdOrdered(threadId),
 			this.wakeupTimerRepository?.findPendingByThread(threadId) ?? Promise.resolve([]),
-			this.wakeupTimerRepository?.findFiredSameSessionByThread?.(threadId) ?? Promise.resolve([]),
+			this.wakeupTimerRepository?.findFiredByThread?.(threadId) ?? Promise.resolve([]),
 		]);
 		await this.hydrateExecutionInputs(executions, thread.agentName, agentId);
 		await this.hydrateTimelines(agentId, threadId, executions);
@@ -1191,6 +1192,7 @@ export class AgentExecutionService {
 			reason: timer.reason,
 			mode: timer.mode,
 			status: timer.status,
+			...(timer.mode === 'new_session' ? { targetThreadId: wakeupTargetThreadId(timer) } : {}),
 			firedAt: timer.firedAt?.toISOString() ?? null,
 			...(timer.metadata ? { metadata: timer.metadata } : {}),
 			createdAt: timer.createdAt.toISOString(),

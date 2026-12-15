@@ -1,16 +1,19 @@
 <script lang="ts" setup>
 import { formatTimelineTime } from '../../utils/timeline-time';
 import { formatWakeTimestamp } from '../../utils/relative-time';
+import { AGENT_SESSION_DETAIL_VIEW } from '../../constants';
 import {
 	N8nAiActivityStepButton,
 	N8nAiActivityStepChevron,
 	N8nAiActivityStepResultSection,
 	N8nAnimatedCollapsibleContent,
+	N8nLink,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { useTimelineItemExpansion } from '../../composables/useTimelineItemExpansion';
 import type { TimelineItem } from '../../session-timeline.types';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
@@ -19,19 +22,45 @@ const props = defineProps<{
 	item: TimelineItem;
 	selected: boolean;
 	searchQuery?: string;
+	projectId?: string;
+	agentId?: string;
 }>();
 
 const i18n = useI18n();
+const router = useRouter();
 
 const reason = computed(() => props.item.wakeupTimer?.reason ?? props.item.content ?? '');
+const isNewSession = computed(() => props.item.wakeupTimer?.mode === 'new_session');
 
 const label = computed(() => {
 	const wakeTime = props.item.wakeupTimer?.firedAt ?? props.item.wakeupTimer?.wakeAt;
 	if (!wakeTime) return i18n.baseText('agents.chat.toolNames.wakeup');
-	return i18n.baseText('agentSessions.waiting.wokeUpAt', {
+	const key = isNewSession.value
+		? 'agentSessions.waiting.startedNewSessionAt'
+		: 'agentSessions.waiting.wokeUpAt';
+	return i18n.baseText(key, {
 		interpolate: { time: formatWakeTimestamp(wakeTime) },
 	});
 });
+
+const targetSessionRoute = computed(() => {
+	const targetThreadId = props.item.wakeupTimer?.targetThreadId;
+	if (!isNewSession.value || !targetThreadId || !props.projectId || !props.agentId) {
+		return null;
+	}
+	return {
+		name: AGENT_SESSION_DETAIL_VIEW,
+		params: {
+			projectId: props.projectId,
+			agentId: props.agentId,
+			threadId: targetThreadId,
+		},
+	};
+});
+
+const targetSessionHref = computed(() =>
+	targetSessionRoute.value ? router.resolve(targetSessionRoute.value).href : undefined,
+);
 
 const canExpand = computed(() => reason.value.trim().length > 0);
 const time = computed(() => formatTimelineTime(props.item.timestamp));
@@ -70,9 +99,20 @@ const { isOpen } = useTimelineItemExpansion({
 						</template>
 					</N8nAiActivityStepButton>
 				</CollapsibleTrigger>
-				<N8nText step="xs" color="text-light" bold :class="$style.time">
-					{{ time }}
-				</N8nText>
+				<div :class="$style.meta">
+					<N8nLink
+						v-if="targetSessionRoute && targetSessionHref"
+						:to="targetSessionRoute"
+						size="small"
+						data-test-id="session-wakeup-new-session-link"
+						@click.stop
+					>
+						{{ i18n.baseText('agentSessions.waiting.viewNewSession') }}
+					</N8nLink>
+					<N8nText step="xs" color="text-light" bold :class="$style.time">
+						{{ time }}
+					</N8nText>
+				</div>
 			</div>
 			<N8nAnimatedCollapsibleContent v-if="canExpand">
 				<N8nAiActivityStepResultSection :class="$style.section">
@@ -113,6 +153,13 @@ const { isOpen } = useTimelineItemExpansion({
 	> button:disabled {
 		pointer-events: none;
 	}
+}
+
+.meta {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+	flex-shrink: 0;
 }
 
 .iconContainer {

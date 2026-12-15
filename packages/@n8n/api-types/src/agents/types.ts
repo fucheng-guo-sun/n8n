@@ -869,6 +869,8 @@ export interface AgentWakeupTimerDto {
 	mode?: AgentWakeupTimerMode;
 	status?: AgentWakeupTimerStatus;
 	metadata?: Record<string, unknown> | null;
+	/** Spawned thread ID when `mode === 'new_session'`. */
+	targetThreadId?: string | null;
 	firedAt?: string | null;
 	cancelledAt?: string | null;
 	createdAt: string;

@@ -132,12 +132,12 @@ export class AgentWakeupTimerRepository {
 		});
 	}
 
-	async findFiredSameSessionByThread(
+	async findFiredByThread(
 		threadId: string,
 		ctx: OperationContext = {},
 	): Promise<AgentWakeupTimer[]> {
 		return await this.table.managerFor(ctx).find(AgentWakeupTimer, {
-			where: { threadId, status: 'fired', mode: 'same_session' },
+			where: { threadId, status: 'fired' },
 			order: { firedAt: 'ASC', wakeAt: 'ASC' },
 		});
 	}

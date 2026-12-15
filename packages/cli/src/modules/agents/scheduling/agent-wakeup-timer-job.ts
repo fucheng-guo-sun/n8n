@@ -25,3 +25,14 @@ export const isAgentWakeupTimerJobPayload = (
 export function agentWakeupTimerJobName(timerId: string): string {
 	return `agent-wakeup:${timerId}`;
 }
+
+/** Target thread ID a wakeup timer dispatches into when it fires. */
+export function wakeupTargetThreadId(timer: {
+	id: string;
+	threadId: string | null;
+	mode: 'same_session' | 'new_session';
+}): string {
+	return timer.mode === 'new_session' || timer.threadId === null
+		? `wakeup-${timer.id}`
+		: timer.threadId;
+}

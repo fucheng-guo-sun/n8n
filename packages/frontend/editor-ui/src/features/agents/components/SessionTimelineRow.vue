@@ -101,6 +101,14 @@ const timelineItemProps = computed(function getTimelineItemProps() {
 		};
 	}
 
+	if (kind === 'wakeup') {
+		return {
+			...baseProps,
+			projectId: props.projectId,
+			agentId: props.agentId,
+		};
+	}
+
 	if (componentByKind[kind] === SessionCapabilityItem) {
 		return {
 			...baseProps,

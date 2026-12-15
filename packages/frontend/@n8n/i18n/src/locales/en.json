@@ -2165,6 +2165,8 @@
 	"agentSessions.waiting.wakingUpSoon": "Waking up soon",
 	"agentSessions.waiting.scheduledFor": "Scheduled for {time}",
 	"agentSessions.waiting.wokeUpAt": "Woke up at {time}",
+	"agentSessions.waiting.startedNewSessionAt": "Woke up in a new session at {time}",
+	"agentSessions.waiting.viewNewSession": "Open new session",
 	"agentSessions.waiting.moreCount": "+{count} more",
 	"agentSessions.duration": "Duration",
 	"agentSessions.sessionId": "Session ID",
