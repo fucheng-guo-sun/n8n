@@ -14,7 +14,7 @@ import {
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
 	WorkflowVersionedSettingsService,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -1102,7 +1102,7 @@ export class WorkflowService {
 			aiBuilderAssisted,
 			...(settingsChangesDetail && { settingsChanged: settingsChangesDetail }),
 			source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		if (versionIdToPublish) {
@@ -1260,7 +1260,7 @@ export class WorkflowService {
 					previousActiveVersionId: options.previousActiveVersionId ?? undefined,
 					publicApi: options.publicApi ?? false,
 					source: options.source,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				});
 			}
 		}
@@ -1355,7 +1355,7 @@ export class WorkflowService {
 	): Promise<WorkflowEntity> {
 		const source = options.source ?? 'ui';
 		const publicApi = options.publicApi ?? false;
-		const loginId = loginIdOf(ctx);
+		const login = loginOf(ctx);
 
 		let workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
 			'workflow:publish',
@@ -1506,7 +1506,7 @@ export class WorkflowService {
 					publicApi,
 					deactivatedVersionId: previousActiveVersionId,
 					source,
-					loginId,
+					...login,
 				});
 			}
 
@@ -1527,7 +1527,7 @@ export class WorkflowService {
 				previousActiveVersionId: previousActiveVersionId ?? undefined,
 				publicApi,
 				source,
-				loginId,
+				...login,
 			});
 		} else {
 			if (previousActiveVersionId) {
@@ -1540,7 +1540,7 @@ export class WorkflowService {
 					publicApi,
 					deactivatedVersionId: previousActiveVersionId,
 					source,
-					loginId,
+					...login,
 				});
 				await this.workflowPublishHistoryRepository.addRecord({
 					workflowId,
@@ -1704,7 +1704,7 @@ export class WorkflowService {
 			publicApi,
 			deactivatedVersionId,
 			source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return workflow;
@@ -2022,7 +2022,7 @@ export class WorkflowService {
 			workflowName: workflow.name,
 			projectId: owningProject?.id,
 			publicApi: options?.publicApi ?? false,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterDelete', [
 			workflowId,
@@ -2098,7 +2098,7 @@ export class WorkflowService {
 			workflowId,
 			publicApi: options?.publicApi ?? false,
 			source: options?.source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterArchive', [
 			workflowId,
@@ -2145,7 +2145,7 @@ export class WorkflowService {
 			workflowId,
 			publicApi: options?.publicApi ?? false,
 			source: options?.source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterUnarchive', [
 			workflowId,

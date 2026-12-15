@@ -14,7 +14,7 @@ import {
 	NodeTypesProxy,
 	PostHogClient,
 	TelemetryProxy,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
@@ -452,7 +452,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					return result;
 				} catch (error) {
@@ -465,7 +465,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					throw error;
 				}
