@@ -51,10 +51,19 @@ export class AgentSessionStopService {
 
 		const { executionIds, queueIds, attachmentIds } =
 			await this.messageQueue.prepareSessionStop(threadId);
-		const cancelledWakeups =
-			(await this.wakeupTimerService?.cancelAllForThread(threadId, { projectId, agentId })) ?? 0;
-		if (executionIds.length === 0 && queueIds.length === 0 && cancelledWakeups === 0) {
-			return { cancelRequested: false };
+		if (executionIds.length === 0 && queueIds.length === 0) {
+			const cancelledWakeups = await this.cancelWakeupsSafely(threadId, { projectId, agentId });
+			if (cancelledWakeups === 0) {
+				return { cancelRequested: false };
+			}
+			void this.goalBasedTelemetry.trackUserStoppedRun({
+				agentId,
+				threadId,
+				userId,
+				surface: 'sessions',
+				stopKind: 'session',
+			});
+			return { cancelRequested: true };
 		}
 
 		void this.goalBasedTelemetry.trackUserStoppedRun({
@@ -79,9 +88,22 @@ export class AgentSessionStopService {
 				this.chatExecutionService.cancelSessionWork(agentId, threadId, executionIds),
 				this.attachments.deleteByIds(attachmentIds),
 			]);
+			await this.cancelWakeupsSafely(threadId, { projectId, agentId });
 		}
 
 		return { cancelRequested: true };
+	}
+
+	private async cancelWakeupsSafely(
+		threadId: string,
+		scope?: { projectId: string; agentId: string },
+	): Promise<number> {
+		if (!this.wakeupTimerService) return 0;
+		try {
+			return (await this.wakeupTimerService.cancelAllForThread(threadId, scope)) ?? 0;
+		} catch {
+			return 0;
+		}
 	}
 
 	/**
@@ -105,6 +127,17 @@ export class AgentSessionStopService {
 
 	/** Internal cleanup includes system and delegated sessions in this project. */
 	async stopProjectSessions(projectId: string): Promise<void> {
+		let threadsWithWakeups = new Set<string>();
+		if (this.wakeupTimerService) {
+			try {
+				threadsWithWakeups = new Set(
+					await this.wakeupTimerService.findPendingThreadIdsByProject(projectId),
+				);
+			} catch {
+				// Best effort: fall back to stopping sessions even if wakeup lookup fails.
+			}
+		}
+
 		for (const thread of await this.threads.findMemoryThreadsForProject(projectId)) {
 			try {
 				const { executionIds, queueIds } = await this.messageQueue.prepareSessionStop(thread.id, {
@@ -121,7 +154,9 @@ export class AgentSessionStopService {
 					await this.publisher.publishCommand({ command: 'stop-agent-session', payload });
 				if (thread.agentId)
 					await this.chatExecutionService.cancelProjectSessionWork(thread.agentId, thread.id);
-				await this.wakeupTimerService?.cancelAllForThread(thread.id);
+				if (threadsWithWakeups.has(thread.id)) {
+					await this.cancelWakeupsSafely(thread.id);
+				}
 			} catch (error) {
 				if (!(error instanceof NotFoundError)) throw error;
 			}

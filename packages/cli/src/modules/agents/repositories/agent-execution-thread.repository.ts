@@ -502,13 +502,15 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		const latestStatus = this.latestExecutionStatusSubquery(query);
 		const pendingWakeup = this.pendingWakeupExistsSubquery(query);
 		if (status === 'waiting') {
-			query.andWhere(`EXISTS (${pendingWakeup}) AND COALESCE((${latestStatus}), '') <> 'running'`);
-		} else if (status === 'running') {
-			query.andWhere(`(${latestStatus}) = 'running'`);
+			query.andWhere(
+				`EXISTS ${pendingWakeup} AND COALESCE((${latestStatus}), '') NOT IN ('running', 'awaiting', 'error')`,
+			);
+		} else if (status === 'running' || status === 'awaiting' || status === 'error') {
+			query.andWhere(`(${latestStatus}) = :sessionStatus`, { sessionStatus: status });
 		} else if (status === 'succeeded') {
-			query.andWhere(`(${latestStatus}) = 'success' AND NOT EXISTS (${pendingWakeup})`);
+			query.andWhere(`(${latestStatus}) = 'success' AND NOT EXISTS ${pendingWakeup}`);
 		} else {
-			query.andWhere(`(${latestStatus}) = :sessionStatus AND NOT EXISTS (${pendingWakeup})`, {
+			query.andWhere(`(${latestStatus}) = :sessionStatus AND NOT EXISTS ${pendingWakeup}`, {
 				sessionStatus: status,
 			});
 		}

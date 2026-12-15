@@ -242,4 +242,26 @@ describe('AgentSessionStopService', () => {
 			agentId: 'agent-1',
 		});
 	});
+
+	it('does not cancel wakeup timers when the session is inaccessible', async () => {
+		executionService.findAccessibleThreadById.mockResolvedValue(null);
+
+		await expect(stop()).rejects.toThrow(NotFoundError);
+		expect(wakeupTimerService.cancelAllForThread).not.toHaveBeenCalled();
+	});
+
+	it('still aborts running executions when cancelling wakeup timers fails', async () => {
+		queue.prepareSessionStop.mockResolvedValue({
+			executionIds: ['execution-1'],
+			queueIds: [],
+			attachmentIds: [],
+		});
+		wakeupTimerService.cancelAllForThread.mockRejectedValue(new Error('timer store unavailable'));
+
+		await expect(stop()).resolves.toEqual({ cancelRequested: true });
+		expect(executionService.stopExecution).toHaveBeenCalledWith('execution-1');
+		expect(chatExecutions.cancelSessionWork).toHaveBeenCalledWith('agent-1', 'thread-1', [
+			'execution-1',
+		]);
+	});
 });

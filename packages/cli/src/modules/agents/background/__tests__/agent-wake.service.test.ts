@@ -186,7 +186,7 @@ describe('AgentWakeService', () => {
 
 			expect(planService.findActivePlan).toHaveBeenCalledWith('thread-1', {});
 			expect(
-				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal === true,
+				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal === true,
 			).toBe(['done', 'failed', 'cancelled'].includes(status));
 		},
 	);
@@ -201,7 +201,9 @@ describe('AgentWakeService', () => {
 
 		await service.attemptWake('thread-1');
 
-		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(true);
+		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
+			true,
+		);
 	});
 
 	it('delivers the results without the final marker when the plan lookup fails', async () => {
@@ -211,7 +213,9 @@ describe('AgentWakeService', () => {
 		await service.attemptWake('thread-1');
 
 		expect(orchestrator.executeForWake).toHaveBeenCalledTimes(1);
-		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(true);
+		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
+			true,
+		);
 	});
 
 	it.each(['running', 'suspended', 'paused', 'completed', 'failed', 'cancelled'] as const)(
@@ -227,7 +231,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(
-				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal === true,
+				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal === true,
 			).toBe(['completed', 'failed', 'cancelled'].includes(status));
 		},
 	);
@@ -243,7 +247,7 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(
+			expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
 				true,
 			);
 
@@ -255,7 +259,7 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(orchestrator.executeForWake.mock.calls[1][0].backgroundJobSignal.isFinal).toBe(true);
+			expect(orchestrator.executeForWake.mock.calls[1][0].backgroundJobSignal?.isFinal).toBe(true);
 		},
 	);
 

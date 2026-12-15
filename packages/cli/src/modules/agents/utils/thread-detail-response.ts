@@ -25,6 +25,6 @@ export function toThreadDetailResponse(
 		thread: { ...publicThread, ...access, source: source ?? null },
 		executions,
 		memory,
-		pendingWakeups: pendingWakeups ?? [],
+		...(pendingWakeups && pendingWakeups.length > 0 ? { pendingWakeups } : {}),
 	};
 }
