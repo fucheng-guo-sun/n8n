@@ -45,10 +45,10 @@ function makeRow(overrides: Partial<SessionTreeRow['thread']> = {}): SessionTree
 }
 
 describe('AgentSessionListItem', () => {
-	it('renders the waiting clock icon and scheduled wake time badge for a waiting session', () => {
-		const wrapper = mount(AgentSessionListItem, {
+	const mountItem = (overrides: Partial<SessionTreeRow['thread']> = {}) =>
+		mount(AgentSessionListItem, {
 			props: {
-				row: makeRow(),
+				row: makeRow(overrides),
 				projectId: 'project-1',
 				agentId: 'agent-1',
 				actions: [],
@@ -75,10 +75,21 @@ describe('AgentSessionListItem', () => {
 			},
 		});
 
+	it('renders the waiting clock icon and "Waking up in" badge for a future wakeup', () => {
+		const futureWakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+		const wrapper = mountItem({ nextWakeAt: futureWakeAt });
+
 		const clockIcon = wrapper.find('i[data-icon="clock"][data-color="secondary"]');
 		expect(clockIcon.exists()).toBe(true);
 		const wakeBadge = wrapper.get('[data-test-id="agent-session-wake-pill"]');
-		expect(wakeBadge.text()).toContain('Wakes');
+		expect(wakeBadge.text()).toContain('Waking up in 30m');
+	});
+
+	it('renders "Woke up at" when the wake timestamp is in the past', () => {
+		const wrapper = mountItem({ nextWakeAt: '2026-12-14T12:30:00.000Z' });
+
+		const wakeBadge = wrapper.get('[data-test-id="agent-session-wake-pill"]');
+		expect(wakeBadge.text()).toContain('Woke up at');
 		expect(wakeBadge.text()).toContain('Dec 14');
 	});
 });

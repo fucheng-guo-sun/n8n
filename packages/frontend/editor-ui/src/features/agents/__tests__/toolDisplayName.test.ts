@@ -131,4 +131,38 @@ describe('formatToolNameForDisplay', () => {
 
 		expect(resolveToolNameForDisplay('web_search', translator)).toBe('Web search');
 	});
+
+	it('formats wakeup_timers tool calls as "Waking up in" or "Woke up at" from scheduled output', () => {
+		const translator = {
+			baseText: (key: BaseTextKey, options?: { interpolate?: Record<string, string | number> }) => {
+				if (key === 'agentSessions.waiting.wakingUpIn') {
+					return `Waking up in ${options?.interpolate?.duration}`;
+				}
+				if (key === 'agentSessions.waiting.wokeUpAt') {
+					return `Woke up at ${options?.interpolate?.time}`;
+				}
+				if (key === 'agents.chat.toolNames.wakeup') {
+					return 'Wake up';
+				}
+				return key;
+			},
+		};
+
+		const futureWakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+		expect(
+			resolveToolNameForDisplay('wakeup_timers', translator, {
+				status: 'scheduled',
+				wakeAt: futureWakeAt,
+			}),
+		).toBe('Waking up in 30m');
+
+		expect(
+			resolveToolNameForDisplay('wakeup_timers', translator, {
+				status: 'scheduled',
+				wakeAt: '2026-12-14T12:30:00.000Z',
+			}),
+		).toContain('Woke up at Dec 14');
+
+		expect(resolveToolNameForDisplay('wakeup_timers', translator)).toBe('Wake up');
+	});
 });

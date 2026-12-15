@@ -13,7 +13,10 @@ import type {
 	AgentWakeupTimerDto,
 	ThreadDetail,
 } from '@/features/agents/composables/useAgentThreadsApi';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
+import {
+	formatWakeTimestamp,
+	formatWakeupStatusLabel,
+} from '@/features/agents/utils/relative-time';
 import AgentBudgetNoticeCard from '@/features/agents/components/AgentBudgetNoticeCard.vue';
 import { isBudgetStopCode, type BudgetAmountField } from '@/features/agents/utils/budget-config';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
@@ -526,10 +529,13 @@ const searchInput = useTemplateRef<HTMLInputElement | null>('searchInput');
 
 const nextPendingWakeup = computed(() => pendingWakeups.value[0] ?? null);
 
-function formatWakeTime(iso: string): string {
-	const { date, time } = convertToDisplayDate(iso);
-	return `${date} ${time.slice(0, 5)}`;
-}
+const nextWakeupLabel = computed(() =>
+	nextPendingWakeup.value ? formatWakeupStatusLabel(nextPendingWakeup.value.wakeAt, i18n) : '',
+);
+
+const isNextWakeupFuture = computed(() =>
+	nextPendingWakeup.value ? new Date(nextPendingWakeup.value.wakeAt).getTime() > Date.now() : false,
+);
 
 useKeybindings({
 	'/': {
@@ -580,15 +586,16 @@ useKeybindings({
 			<div :class="$style.waitingBannerContent">
 				<div :class="$style.waitingBannerHeader">
 					<N8nIcon icon="clock" color="secondary" size="medium" />
-					<N8nText step="sm" bold color="text-dark">
-						{{ i18n.baseText('agentSessions.waiting.bannerTitle') }}
+					<N8nText step="sm" bold color="text-dark" data-test-id="agent-session-waiting-title">
+						{{ nextWakeupLabel }}
 					</N8nText>
-					<N8nText step="sm" color="text-light" data-test-id="agent-session-waiting-time">
-						{{
-							i18n.baseText('agentSessions.waiting.scheduledFor', {
-								interpolate: { time: formatWakeTime(nextPendingWakeup.wakeAt) },
-							})
-						}}
+					<N8nText
+						v-if="isNextWakeupFuture"
+						step="sm"
+						color="text-light"
+						data-test-id="agent-session-waiting-time"
+					>
+						{{ formatWakeTimestamp(nextPendingWakeup.wakeAt) }}
 					</N8nText>
 					<N8nText v-if="pendingWakeups.length > 1" step="sm" color="text-light">
 						{{

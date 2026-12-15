@@ -17,7 +17,11 @@ import { n8nChatOriginLabelKey } from '@/features/agents/composables/useAgentsN8
 import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatTokenCount } from '../utils/token-count';
-import { useRelativeTimestamp } from '../utils/relative-time';
+import {
+	formatWakeTimestamp,
+	formatWakeupStatusLabel,
+	useRelativeTimestamp,
+} from '../utils/relative-time';
 import { useThreadTitle } from '../utils/thread-title';
 import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
 import type { SessionTreeRow } from '../utils/session-tree';
@@ -92,9 +96,8 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 	}
 }
 
-function formatWakeTime(iso: string): string {
-	const { date, time } = convertToDisplayDate(iso);
-	return `${date} ${time.slice(0, 5)}`;
+function wakeBadgeLabel(iso: string): string {
+	return formatWakeupStatusLabel(iso, i18n);
 }
 
 function failureMessage(thread: AgentExecutionThread): string {
@@ -310,17 +313,15 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				</RouterLink>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">
-				<N8nBadge
+				<N8nTooltip
 					v-if="row.thread.status === 'waiting' && row.thread.nextWakeAt"
-					leading-icon="clock"
-					data-test-id="agent-session-wake-pill"
+					:content="formatWakeTimestamp(row.thread.nextWakeAt)"
+					placement="top"
 				>
-					{{
-						i18n.baseText('agentSessions.waiting.wakeAt', {
-							interpolate: { time: formatWakeTime(row.thread.nextWakeAt) },
-						})
-					}}
-				</N8nBadge>
+					<N8nBadge leading-icon="clock" data-test-id="agent-session-wake-pill">
+						{{ wakeBadgeLabel(row.thread.nextWakeAt) }}
+					</N8nBadge>
+				</N8nTooltip>
 				<N8nBadge
 					:leading-icon="originPresentation(row.thread).icon"
 					data-test-id="agent-session-origin-pill"

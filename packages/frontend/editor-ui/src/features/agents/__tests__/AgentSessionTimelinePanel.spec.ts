@@ -859,8 +859,8 @@ describe('AgentSessionTimelinePanel', () => {
 		});
 	});
 
-	it('renders the waiting banner with scheduled wake time and emits stop when clicked', async () => {
-		const wakeAt = '2026-12-14T12:30:00.000Z';
+	it('renders the waiting banner with "Waking up in" for a future wakeup and emits stop when clicked', async () => {
+		const wakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 		getThreadDetail.mockResolvedValue({
 			...detail,
 			pendingWakeups: [
@@ -868,7 +868,7 @@ describe('AgentSessionTimelinePanel', () => {
 					id: 'timer-1',
 					wakeAt,
 					reason: 'Check deployment status in 30 minutes',
-					createdAt: '2026-12-14T12:00:00.000Z',
+					createdAt: new Date().toISOString(),
 				},
 			],
 		});
@@ -877,11 +877,34 @@ describe('AgentSessionTimelinePanel', () => {
 
 		const banner = wrapper.get('[data-test-id="agent-session-waiting-banner"]');
 		expect(banner.text()).toContain('Check deployment status in 30 minutes');
-		const wakeTimeText = wrapper.get('[data-test-id="agent-session-waiting-time"]').text();
-		expect(wakeTimeText).toContain('Dec 14');
+		expect(wrapper.get('[data-test-id="agent-session-waiting-title"]').text()).toContain(
+			'Waking up in 30m',
+		);
+		expect(wrapper.find('[data-test-id="agent-session-waiting-time"]').exists()).toBe(true);
 
 		await wrapper.get('[data-test-id="agent-session-waiting-stop"]').trigger('click');
 		expect(wrapper.emitted('stop')).toHaveLength(1);
+	});
+
+	it('renders "Woke up at" in the banner when the wake time has passed', async () => {
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			pendingWakeups: [
+				{
+					id: 'timer-1',
+					wakeAt: '2026-12-14T12:30:00.000Z',
+					reason: 'Check deployment status',
+					createdAt: '2026-12-14T12:00:00.000Z',
+				},
+			],
+		});
+		const wrapper = mountPanel({ canStop: true });
+		await flushPromises();
+
+		const titleText = wrapper.get('[data-test-id="agent-session-waiting-title"]').text();
+		expect(titleText).toContain('Woke up at');
+		expect(titleText).toContain('Dec 14');
+		expect(wrapper.find('[data-test-id="agent-session-waiting-time"]').exists()).toBe(false);
 	});
 
 	it('hides the waiting banner while an execution is actively running', async () => {
