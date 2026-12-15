@@ -1,6 +1,7 @@
 import type { BuiltTool, ToolContext } from '@n8n/agents';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
+import { z } from 'zod';
 
 import type { AgentWakeupTimer } from '../../entities/agent-wakeup-timer.entity';
 import type { AgentWakeupTimerService } from '../agent-wakeup-timer.service';
@@ -217,5 +218,36 @@ describe('createWakeupTimersTool', () => {
 		);
 
 		expect(result).toEqual({ status: 'ok', cancelledCount: 2 });
+	});
+
+	it('exposes a top-level object JSON schema compatible with LLM tool APIs', () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		expect(tool.inputSchema).toBeInstanceOf(z.ZodType);
+		const jsonSchema = z.toJSONSchema(tool.inputSchema as z.ZodType);
+		expect(jsonSchema.type).toBe('object');
+	});
+
+	it('rejects schedule calls that omit reason', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 600 },
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'Provide a non-empty reason describing what to check or follow up on when scheduling a wakeup timer.',
+		});
 	});
 });

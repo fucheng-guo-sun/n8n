@@ -16,55 +16,54 @@ export interface WakeupTimerToolsOptions {
 	wakeupTimerService: AgentWakeupTimerService;
 }
 
-const wakeupTimersInputSchema = z.discriminatedUnion('action', [
-	z.object({
-		action: z.literal('schedule'),
-		delaySeconds: z
-			.number()
-			.positive()
-			.optional()
-			.describe(
-				'Seconds from now until wakeup (e.g. 1800 for 30 minutes). Provide either delaySeconds or wakeAt.',
-			),
-		wakeAt: z
-			.string()
-			.optional()
-			.describe(
-				'ISO-8601 timestamp when the agent should wake up (e.g. "2026-12-14T15:30:00Z"). Provide either delaySeconds or wakeAt.',
-			),
-		reason: z
-			.string()
-			.min(1)
-			.describe('What to check, follow up on, or report to the user when the wakeup fires.'),
-		mode: z
-			.enum(['same_session', 'new_session'])
-			.optional()
-			.describe(
-				'Whether to resume this conversation thread ("same_session", default) or start a fresh ephemeral session ("new_session", like a one-off scheduled run without requiring publishing).',
-			),
-		metadata: z
-			.record(z.string(), z.unknown())
-			.optional()
-			.describe(
-				'Optional JSON metadata object (e.g. { "source_app": "slack", "hidden": true }) for clients or calendar views.',
-			),
-	}),
-	z.object({
-		action: z.literal('list'),
-	}),
-	z.object({
-		action: z.literal('cancel'),
-		timerId: z
-			.string()
-			.min(1)
-			.optional()
-			.describe('ID of a specific pending wakeup timer to cancel.'),
-		all: z
-			.boolean()
-			.optional()
-			.describe('Set true to cancel all pending wakeup timers for this session.'),
-	}),
-]);
+const wakeupTimersInputSchema = z.object({
+	action: z
+		.enum(['schedule', 'list', 'cancel'])
+		.describe('Operation to perform: "schedule", "list", or "cancel".'),
+	delaySeconds: z
+		.number()
+		.positive()
+		.optional()
+		.describe(
+			'For action "schedule": seconds from now until wakeup (e.g. 1800 for 30 minutes). Provide either delaySeconds or wakeAt.',
+		),
+	wakeAt: z
+		.string()
+		.optional()
+		.describe(
+			'For action "schedule": ISO-8601 timestamp when the agent should wake up (e.g. "2026-12-14T15:30:00Z"). Provide either delaySeconds or wakeAt.',
+		),
+	reason: z
+		.string()
+		.min(1)
+		.optional()
+		.describe(
+			'For action "schedule" (required): what to check, follow up on, or report to the user when the wakeup fires.',
+		),
+	mode: z
+		.enum(['same_session', 'new_session'])
+		.optional()
+		.describe(
+			'For action "schedule": whether to resume this conversation thread ("same_session", default) or start a fresh ephemeral session ("new_session", like a one-off scheduled run without requiring publishing).',
+		),
+	metadata: z
+		.record(z.string(), z.unknown())
+		.optional()
+		.describe(
+			'For action "schedule": optional JSON metadata object (e.g. { "source_app": "slack", "hidden": true }) for clients or calendar views.',
+		),
+	timerId: z
+		.string()
+		.min(1)
+		.optional()
+		.describe('For action "cancel": ID of a specific pending wakeup timer to cancel.'),
+	all: z
+		.boolean()
+		.optional()
+		.describe(
+			'For action "cancel": set true to cancel all pending wakeup timers for this session.',
+		),
+});
 
 export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltTool {
 	return new Tool(WAKEUP_TIMERS_TOOL_NAME)
@@ -127,6 +126,14 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 			}
 
 			// action === 'schedule'
+			const reason = input.reason?.trim();
+			if (!reason) {
+				return {
+					status: 'rejected',
+					note: 'Provide a non-empty reason describing what to check or follow up on when scheduling a wakeup timer.',
+				};
+			}
+
 			if (input.delaySeconds !== undefined && input.wakeAt !== undefined) {
 				return {
 					status: 'rejected',
@@ -158,7 +165,7 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 					principalHash: sandboxScope?.principalHash ?? null,
 					executionId,
 					wakeAt,
-					reason: input.reason,
+					reason,
 					mode: input.mode ?? 'same_session',
 					metadata: input.metadata ?? null,
 				});
