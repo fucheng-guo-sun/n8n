@@ -250,4 +250,16 @@ describe('createWakeupTimersTool', () => {
 			note: 'Provide a non-empty reason describing what to check or follow up on when scheduling a wakeup timer.',
 		});
 	});
+
+	it('instructs the agent to speak in plain language without timer IDs or UTC timestamps', () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		expect(tool.systemInstruction).toContain('plain, natural language');
+		expect(tool.systemInstruction).toContain('timer IDs');
+		expect(tool.systemInstruction).toContain('UTC timestamps');
+	});
 });

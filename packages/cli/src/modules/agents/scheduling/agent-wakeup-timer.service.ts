@@ -163,17 +163,17 @@ export function formatWakeupTimerMessage(
 	if (timer.mode === 'new_session') {
 		return [
 			'<wakeup-timer>',
-			`This new session was started by a scheduled wakeup (id: ${timer.id}, scheduled for ${timer.wakeAt.toISOString()}).`,
+			'This new session was started by a scheduled follow-up.',
 			`Objective: ${timer.reason}`,
-			'Carry out the requested task or follow up with the user as needed.',
+			'Carry out the requested task or follow up with the user in plain language without mentioning internal timer IDs or raw UTC timestamps.',
 			'</wakeup-timer>',
 		].join('\n');
 	}
 	return [
 		'<wakeup-timer>',
-		`Your scheduled wakeup timer (id: ${timer.id}, scheduled for ${timer.wakeAt.toISOString()}) has fired.`,
+		'Your scheduled follow-up has fired.',
 		`Reason: ${timer.reason}`,
-		'Continue your task or follow up with the user as needed.',
+		'Continue your task or follow up with the user in plain language without mentioning internal timer IDs or raw UTC timestamps.',
 		'</wakeup-timer>',
 	].join('\n');
 }

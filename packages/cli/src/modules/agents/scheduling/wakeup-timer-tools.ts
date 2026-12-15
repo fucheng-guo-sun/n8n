@@ -71,7 +71,10 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 			'Schedule, list, or cancel ephemeral future wakeups — either resuming the current session or starting a fresh one-off session later.',
 		)
 		.systemInstruction(
-			'Use wakeup_timers when you need to check back on something later, poll an external process after a delay, or run a one-off follow-up at a future time. Use mode "same_session" (default) to wake up in this conversation with full context, or mode "new_session" to start a fresh ephemeral session at that time without modifying agent configuration. After scheduling a wakeup, let the user know when you will check back and finish your current turn so the conversation stays responsive.',
+			'Use wakeup_timers when you need to check back on something later, poll an external process after a delay, or run a one-off follow-up at a future time. ' +
+				'Use mode "same_session" (default) to wake up in this conversation with full context, or mode "new_session" to start a fresh ephemeral session at that time without modifying agent configuration. ' +
+				'After scheduling a wakeup, tell the user briefly in plain, natural language when you will check back or follow up (for example, "I\'ll check back in 30 minutes") and finish your current turn so the conversation stays responsive. ' +
+				'Do not mention internal scheduling details — such as timer IDs, mode names ("same_session"/"new_session"), or raw ISO/UTC timestamps — unless the user explicitly asks for them.',
 		)
 		.input(wakeupTimersInputSchema)
 		.handler(async (input, ctx) => {
