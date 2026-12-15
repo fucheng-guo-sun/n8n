@@ -1,4 +1,4 @@
-import type { AgentBackgroundJobsResponse } from '@n8n/api-types';
+import type { AgentBackgroundJobsResponse, AgentWakeupTimerDto } from '@n8n/api-types';
 import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
@@ -7,8 +7,10 @@ import type { AgentBackgroundJobService } from './agent-background-job.service';
 /** The background jobs of a thread, as the chat routes return them. */
 export function toBackgroundJobsResponse(
 	jobs: Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>,
+	pendingWakeups?: AgentWakeupTimerDto[],
 ): AgentBackgroundJobsResponse {
 	return {
+		...(pendingWakeups?.length ? { pendingWakeups } : {}),
 		pendingTaskIds: jobs
 			.filter(
 				(job) =>

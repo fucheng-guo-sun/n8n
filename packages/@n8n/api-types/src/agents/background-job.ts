@@ -3,7 +3,11 @@ import { z } from 'zod';
 import type { AgentPlanTaskRef } from './task-cancellation';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
-import type { AgentBuilderOpenSuspension, AgentToolOutputFile } from './types';
+import type {
+	AgentBuilderOpenSuspension,
+	AgentToolOutputFile,
+	AgentWakeupTimerDto,
+} from './types';
 
 export interface AgentBackgroundJobDto {
 	planTask?: AgentPlanTaskRef;
@@ -47,6 +51,8 @@ export interface AgentBackgroundJobsResponse {
 	tasks: AgentBackgroundJobDto[];
 	/** Terminal jobs whose results the parent has not consumed. */
 	pendingTaskIds?: string[];
+	/** Pending runtime wakeup timers scheduled for this thread. */
+	pendingWakeups?: AgentWakeupTimerDto[];
 }
 
 /**

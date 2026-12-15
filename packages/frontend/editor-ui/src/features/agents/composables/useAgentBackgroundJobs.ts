@@ -12,6 +12,7 @@ import { TIME } from '@/app/constants/durations';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 
 import {
+	cancelAgentChatWakeups,
 	getAgentBackgroundJobs,
 	resumeAgentBackgroundJob,
 	stopAgentBackgroundJobs,
@@ -35,6 +36,10 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 	const visibility = useDocumentVisibility();
 	const group = ref<AgentBackgroundJobsResponse>({ tasks: [] });
 	const isStopping = ref(false);
+	const isCancellingWakeups = ref(false);
+	const pendingWakeups = computed(() =>
+		[...(group.value.pendingWakeups ?? [])].sort((a, b) => a.wakeAt.localeCompare(b.wakeAt)),
+	);
 	const jobs = computed(() => {
 		const received = new Map(toValue(target.receivedJobs)?.map((job) => [job.id, job]));
 		// A late job response must not restore a running status after its chat signal arrives.
@@ -188,6 +193,29 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		}
 	}
 
+	async function cancelWakeups() {
+		const threadId = toValue(target.threadId);
+		if (!threadId || !active.value || isCancellingWakeups.value) return;
+		const requestGeneration = ++generation;
+		isCancellingWakeups.value = true;
+		clearRetry();
+		try {
+			const result = await cancelAgentChatWakeups(
+				rootStore.restApiContext,
+				toValue(target.projectId),
+				toValue(target.agentId),
+				threadId,
+				toValue(target.channel),
+			);
+			if (!disposed && generation === requestGeneration) group.value = result;
+		} catch (error) {
+			if (!disposed && generation === requestGeneration) throw error;
+		} finally {
+			if (generation === requestGeneration) isCancellingWakeups.value = false;
+			refresh();
+		}
+	}
+
 	// The chat stream owns the shared connection. Subscribe before the first fetch.
 	const removeListener = pushStore.addEventListener((event: PushMessage) => {
 		if (
@@ -243,5 +271,14 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 
 	const allJobs = computed(() => group.value.tasks);
 
-	return { jobs, allJobs, respondToApproval, stopAll, isStopping };
+	return {
+		jobs,
+		allJobs,
+		pendingWakeups,
+		respondToApproval,
+		stopAll,
+		cancelWakeups,
+		isStopping,
+		isCancellingWakeups,
+	};
 }

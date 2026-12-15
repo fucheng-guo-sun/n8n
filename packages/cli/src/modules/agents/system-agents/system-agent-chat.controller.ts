@@ -45,6 +45,10 @@ import { isOlderChatHistoryPage, parseChatHistoryPage } from '../utils/chat-hist
 import { ownCheckpoint, threadMessagesResponse } from '../utils/messages-envelope';
 import { parseThreadListLimit } from '../utils/parse-thread-list-limit';
 import { toThreadDetailResponse } from '../utils/thread-detail-response';
+import {
+	AgentWakeupTimerService,
+	toAgentWakeupTimerDto,
+} from '../scheduling/agent-wakeup-timer.service';
 import { SystemAgentExecutionService } from './system-agent-execution.service';
 
 /**
@@ -75,7 +79,14 @@ export class SystemAgentChatController {
 		private readonly memoryTrace: AgentMemoryTraceService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
+		private readonly wakeupTimerService?: AgentWakeupTimerService,
 	) {}
+
+	private async listPendingWakeupDtos(threadId: string) {
+		if (!this.wakeupTimerService) return undefined;
+		const timers = await this.wakeupTimerService.listPendingForThread(threadId);
+		return timers.length > 0 ? timers.map(toAgentWakeupTimerDto) : undefined;
+	}
 
 	/**
 	 * Queue a message. An existing session keeps its working project. A new
@@ -376,8 +387,29 @@ export class SystemAgentChatController {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.findUsableThread(agentId, req.user, threadId);
 		if (!thread) return { tasks: [] };
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
-		return toBackgroundJobsResponse(jobs);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
+	}
+
+	/** Cancel all pending wakeup timers for a system agent session. */
+	@Post('/:agentId/chat/:threadId/wakeups/cancel')
+	async cancelWakeups(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		await this.wakeupTimerService?.cancelAllForThread(thread.id, {
+			projectId: thread.projectId,
+			agentId,
+		});
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	/**
