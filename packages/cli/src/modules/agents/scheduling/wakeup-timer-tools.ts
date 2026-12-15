@@ -35,7 +35,13 @@ const wakeupTimersInputSchema = z.discriminatedUnion('action', [
 		reason: z
 			.string()
 			.min(1)
-			.describe('What to check, follow up on, or report to the user when the timer fires.'),
+			.describe('What to check, follow up on, or report to the user when the wakeup fires.'),
+		mode: z
+			.enum(['same_session', 'new_session'])
+			.optional()
+			.describe(
+				'Whether to resume this conversation thread ("same_session", default) or start a fresh ephemeral session ("new_session", like a one-off scheduled run without requiring publishing).',
+			),
 	}),
 	z.object({
 		action: z.literal('list'),
@@ -57,10 +63,10 @@ const wakeupTimersInputSchema = z.discriminatedUnion('action', [
 export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltTool {
 	return new Tool(WAKEUP_TIMERS_TOOL_NAME)
 		.description(
-			'Schedule, list, or cancel future wakeup timers for the current session so you can check back on work or alert the user later.',
+			'Schedule, list, or cancel ephemeral future wakeups — either resuming the current session or starting a fresh one-off session later.',
 		)
 		.systemInstruction(
-			'Use wakeup_timers when you need to check back on something later, poll an external process after a delay, or follow up with the user at a future time. After scheduling a wakeup timer, let the user know when you will check back and finish your current turn so the conversation stays responsive. The user can keep chatting with you while a timer is pending, and you can list or cancel timers if they are no longer needed.',
+			'Use wakeup_timers when you need to check back on something later, poll an external process after a delay, or run a one-off follow-up at a future time. Use mode "same_session" (default) to wake up in this conversation with full context, or mode "new_session" to start a fresh ephemeral session at that time without modifying agent configuration. After scheduling a wakeup, let the user know when you will check back and finish your current turn so the conversation stays responsive.',
 		)
 		.input(wakeupTimersInputSchema)
 		.handler(async (input, ctx) => {
@@ -88,6 +94,7 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 						timerId: timer.id,
 						wakeAt: timer.wakeAt.toISOString(),
 						reason: timer.reason,
+						mode: timer.mode,
 					})),
 				};
 			}
@@ -145,12 +152,14 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 					executionId,
 					wakeAt,
 					reason: input.reason,
+					mode: input.mode ?? 'same_session',
 				});
 				return {
 					status: 'scheduled',
 					timerId: timer.id,
 					wakeAt: timer.wakeAt.toISOString(),
 					reason: timer.reason,
+					mode: timer.mode,
 				};
 			} catch (error) {
 				return {

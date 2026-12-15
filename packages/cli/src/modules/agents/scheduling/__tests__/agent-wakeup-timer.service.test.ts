@@ -4,6 +4,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
+import type { ScheduledTaskManager } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import * as checkAccess from '@/permissions.ee/check-access';
@@ -44,6 +45,7 @@ describe('AgentWakeupTimerService', () => {
 	let integrationRegistry: ReturnType<typeof mock<ChatIntegrationRegistry>>;
 	let systemAgents: ReturnType<typeof mock<SystemAgentRegistry>>;
 	let systemAgentExecution: ReturnType<typeof mock<SystemAgentExecutionService>>;
+	let scheduledTaskManager: ReturnType<typeof mock<ScheduledTaskManager>>;
 	let executionService: ReturnType<typeof mock<AgentExecutionService>>;
 	let service: AgentWakeupTimerService;
 
@@ -58,6 +60,7 @@ describe('AgentWakeupTimerService', () => {
 			executionId: 'exec-1',
 			wakeAt: new Date(now.getTime() - 1_000),
 			reason: 'Check build status',
+			mode: 'same_session',
 			status: 'pending',
 			firedAt: null,
 			cancelledAt: null,
@@ -97,6 +100,8 @@ describe('AgentWakeupTimerService', () => {
 		systemAgents = mock<SystemAgentRegistry>();
 		systemAgents.get.mockReturnValue(undefined);
 		systemAgentExecution = mock<SystemAgentExecutionService>();
+		scheduledTaskManager = mock<ScheduledTaskManager>();
+		scheduledTaskManager.registerOnce.mockReturnValue(true);
 		executionService = mock<AgentExecutionService>();
 		executionService.classifyExistingDraftThread.mockResolvedValue({
 			usable: true,
@@ -118,11 +123,11 @@ describe('AgentWakeupTimerService', () => {
 			integrationRegistry,
 			systemAgents,
 			systemAgentExecution,
+			scheduledTaskManager,
 		);
 	});
 
 	afterEach(() => {
-		service.onShutdown();
 		Container.reset();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
@@ -263,17 +268,12 @@ describe('AgentWakeupTimerService', () => {
 			expect(timerRepository.cancelById).toHaveBeenCalledWith('timer-1', 'thread-1', now);
 		});
 
-		it('uses an in-process fallback timer when the durable scheduler is disabled and re-arms delays above 24.8 days', async () => {
+		it('delegates to ScheduledTaskManager.registerOnce when the durable scheduler is disabled', async () => {
 			globalConfig.scheduler.enabled = false;
-			const wakeAt = new Date(now.getTime() + 29 * 24 * 60 * 60 * 1000);
+			const wakeAt = new Date(now.getTime() + 30 * 60_000);
 			const created = makeTimer({ wakeAt });
 			timerRepository.countPendingByThread.mockResolvedValue(0);
 			timerRepository.create.mockResolvedValue(created);
-			timerRepository.findById.mockResolvedValue(created);
-			timerRepository.claimForFire.mockResolvedValue(true);
-			threadRepository.findOneBy.mockResolvedValue({ id: 'thread-1' } as AgentExecutionThread);
-			userRepository.findByIdWithRole.mockResolvedValue({ id: 'user-1', disabled: false } as User);
-			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 
 			await service.scheduleWakeup({
 				threadId: 'thread-1',
@@ -287,14 +287,12 @@ describe('AgentWakeupTimerService', () => {
 			});
 
 			expect(provisioner.provision).not.toHaveBeenCalled();
-
-			// Advance past Node's ~24.8-day setTimeout cap: should re-arm, not fire early.
-			await vi.advanceTimersByTimeAsync(25 * 24 * 60 * 60 * 1000);
-			expect(messageQueue.enqueue).not.toHaveBeenCalled();
-
-			// Advance remaining 4+ days to reach wakeAt: now it fires.
-			await vi.advanceTimersByTimeAsync(4 * 24 * 60 * 60 * 1000 + 1_000);
-			expect(messageQueue.enqueue).toHaveBeenCalledTimes(1);
+			expect(scheduledTaskManager.registerOnce).toHaveBeenCalledWith(
+				{ type: 'agent-wakeup-timer', id: 'thread-1' },
+				'timer-1',
+				wakeAt,
+				expect.any(Function),
+			);
 		});
 	});
 
@@ -357,6 +355,39 @@ describe('AgentWakeupTimerService', () => {
 			expect(timerRepository.claimForFire).toHaveBeenCalledWith('timer-1', expect.any(Date));
 		});
 
+		it('starts a brand-new ephemeral session without publishing when mode is new_session', async () => {
+			const timer = makeTimer({
+				resourceId: 'draft-chat:user-1',
+				mode: 'new_session',
+				reason: 'Run one-off release check',
+			});
+			timerRepository.findById.mockResolvedValue(timer);
+			timerRepository.claimForFire.mockResolvedValue(true);
+			threadRepository.findOneBy.mockResolvedValue({ id: 'thread-1' } as AgentExecutionThread);
+			userRepository.findByIdWithRole.mockResolvedValue({ id: 'user-1', disabled: false } as User);
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+
+			const outcome = await service.handleScheduledFire('timer-1');
+
+			expect(outcome).toBe('dispatched');
+			expect(executionService.classifyExistingDraftThread).not.toHaveBeenCalled();
+			expect(messageQueue.enqueue).toHaveBeenCalledWith({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				threadId: 'wakeup-timer-1',
+				sessionMode: 'new',
+				source: 'chat',
+				payload: {
+					kind: 'preview',
+					userId: 'user-1',
+					resourceId: 'draft-chat:user-1',
+					message: expect.stringContaining('Run one-off release check'),
+					hidden: false,
+					messageId: 'wakeup-timer:timer-1',
+				},
+			});
+		});
+
 		it('enqueues a hidden published message for an n8n-chat production session', async () => {
 			const timer = makeTimer({ resourceId: 'n8n-chat-production:user-2' });
 			timerRepository.findById.mockResolvedValue(timer);
@@ -393,6 +424,10 @@ describe('AgentWakeupTimerService', () => {
 			});
 
 			expect(count).toBe(2);
+			expect(scheduledTaskManager.deregisterGroup).toHaveBeenCalledWith({
+				type: 'agent-wakeup-timer',
+				id: 'thread-1',
+			});
 			expect(provisioner.deprovisionOwner).toHaveBeenCalledWith({
 				ownerType: ScheduledJobOwnerType.AgentSession,
 				ownerId: 'thread-1',

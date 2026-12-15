@@ -195,6 +195,7 @@ erDiagram
   varchar_36_ executionId
   datetime_3_ firedAt
   varchar id PK
+  varchar_16_ mode
   varchar_128_ principalHash
   varchar_255_ projectId
   TEXT reason

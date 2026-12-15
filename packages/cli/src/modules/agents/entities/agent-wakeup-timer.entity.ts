@@ -12,6 +12,7 @@ import {
 import type { AgentExecutionThread } from './agent-execution-thread.entity';
 
 export type AgentWakeupTimerStatus = 'pending' | 'fired' | 'cancelled';
+export type AgentWakeupTimerMode = 'same_session' | 'new_session';
 
 /**
  * Dynamic wakeup timer scheduled by an agent during a session.
@@ -64,6 +65,14 @@ export class AgentWakeupTimer extends WithTimestamps {
 
 	@Column({ type: 'text', comment: 'Note describing what the agent should check on wake' })
 	reason: string;
+
+	@Column({
+		type: 'varchar',
+		length: 16,
+		default: 'same_session',
+		comment: 'same_session or new_session',
+	})
+	mode: AgentWakeupTimerMode;
 
 	@Column({
 		type: 'varchar',

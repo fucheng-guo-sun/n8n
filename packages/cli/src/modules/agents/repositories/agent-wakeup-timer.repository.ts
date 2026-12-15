@@ -2,7 +2,7 @@ import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/d
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 
-import { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
+import { AgentWakeupTimer, type AgentWakeupTimerMode } from '../entities/agent-wakeup-timer.entity';
 
 class AgentWakeupTimerTable extends BaseRepository<AgentWakeupTimer> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -20,6 +20,7 @@ export interface CreateAgentWakeupTimerInput {
 	executionId: string | null;
 	wakeAt: Date;
 	reason: string;
+	mode?: AgentWakeupTimerMode;
 }
 
 export interface ThreadNextWakeup {
@@ -45,6 +46,7 @@ export class AgentWakeupTimerRepository {
 		const manager = this.table.managerFor(ctx);
 		const entity = manager.create(AgentWakeupTimer, {
 			...input,
+			mode: input.mode ?? 'same_session',
 			status: 'pending',
 			firedAt: null,
 			cancelledAt: null,

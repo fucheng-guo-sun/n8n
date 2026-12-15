@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_wakeup_timer" ("id" varchar PRIMARY KEY NOT NULL, "threadId" varchar(128) NOT NULL, "agentId" varchar(36) NOT NULL, "projectId" varchar(255) NOT NULL, "resourceId" varchar(255) NOT NULL, "principalHash" varchar(128), "executionId" varchar(36), "wakeAt" datetime(3) NOT NULL, "reason" text NOT NULL, "status" varchar(16) NOT NULL DEFAULT ('pending'), "firedAt" datetime(3), "cancelledAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_wakeup_timer_status" CHECK ("status" IN ('pending', 'fired', 'cancelled')), CONSTRAINT "FK_f629023183bf6c635cb4536db57" FOREIGN KEY ("threadId") REFERENCES "agent_execution_threads" ("id") ON DELETE CASCADE)
+CREATE TABLE "agent_wakeup_timer" ("id" varchar PRIMARY KEY NOT NULL, "threadId" varchar(128) NOT NULL, "agentId" varchar(36) NOT NULL, "projectId" varchar(255) NOT NULL, "resourceId" varchar(255) NOT NULL, "principalHash" varchar(128), "executionId" varchar(36), "wakeAt" datetime(3) NOT NULL, "reason" text NOT NULL, "mode" varchar(16) NOT NULL DEFAULT ('same_session'), "status" varchar(16) NOT NULL DEFAULT ('pending'), "firedAt" datetime(3), "cancelledAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_wakeup_timer_mode" CHECK ("mode" IN ('same_session', 'new_session')), CONSTRAINT "CHK_agent_wakeup_timer_status" CHECK ("status" IN ('pending', 'fired', 'cancelled')), CONSTRAINT "FK_f629023183bf6c635cb4536db57" FOREIGN KEY ("threadId") REFERENCES "agent_execution_threads" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -21,6 +21,7 @@ CREATE TABLE "agent_wakeup_timer" ("id" varchar PRIMARY KEY NOT NULL, "threadId"
 | executionId | varchar(36) |  | true |  |  |  |
 | firedAt | datetime(3) |  | true |  |  |  |
 | id | varchar |  | false |  |  |  |
+| mode | varchar(16) | 'same_session' | false |  |  |  |
 | principalHash | varchar(128) |  | true |  |  |  |
 | projectId | varchar(255) |  | false |  |  |  |
 | reason | TEXT |  | false |  |  |  |
@@ -34,6 +35,7 @@ CREATE TABLE "agent_wakeup_timer" ("id" varchar PRIMARY KEY NOT NULL, "threadId"
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| - | CHECK | CHECK ("mode" IN ('same_session', 'new_session')) |
 | - | CHECK | CHECK ("status" IN ('pending', 'fired', 'cancelled')) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
@@ -60,6 +62,7 @@ erDiagram
   varchar_36_ executionId
   datetime_3_ firedAt
   varchar id PK
+  varchar_16_ mode
   varchar_128_ principalHash
   varchar_255_ projectId
   TEXT reason

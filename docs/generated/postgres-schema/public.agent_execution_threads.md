@@ -196,6 +196,7 @@ erDiagram
   varchar_36_ executionId
   timestamp_3__with_time_zone firedAt
   uuid id
+  varchar_16_ mode
   varchar_128_ principalHash
   varchar_255_ projectId
   text reason

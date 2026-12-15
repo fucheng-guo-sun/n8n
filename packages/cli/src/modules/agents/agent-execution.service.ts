@@ -1179,6 +1179,7 @@ export class AgentExecutionService {
 			id: timer.id,
 			wakeAt: timer.wakeAt.toISOString(),
 			reason: timer.reason,
+			mode: timer.mode,
 			createdAt: timer.createdAt.toISOString(),
 		}));
 		return {

@@ -45,7 +45,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_task_snapshot](public.agent_task_snapshot.md) | 9 |  | BASE TABLE |
 | [public.agent_thread_grants](public.agent_thread_grants.md) | 4 |  | BASE TABLE |
 | [public.agent_version_skill_dependency](public.agent_version_skill_dependency.md) | 4 |  | BASE TABLE |
-| [public.agent_wakeup_timer](public.agent_wakeup_timer.md) | 14 |  | BASE TABLE |
+| [public.agent_wakeup_timer](public.agent_wakeup_timer.md) | 15 |  | BASE TABLE |
 | [public.agent_workflow_dependency](public.agent_workflow_dependency.md) | 3 |  | BASE TABLE |
 | [public.agents](public.agents.md) | 21 |  | BASE TABLE |
 | [public.agents_memory_entries](public.agents_memory_entries.md) | 13 |  | BASE TABLE |
@@ -1011,6 +1011,7 @@ erDiagram
   varchar_36_ executionId
   timestamp_3__with_time_zone firedAt
   uuid id
+  varchar_16_ mode
   varchar_128_ principalHash
   varchar_255_ projectId
   text reason

@@ -3,6 +3,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
 const WAKEUP_TIMER_TABLE = 'agent_wakeup_timer';
 const THREADS_TABLE = 'agent_execution_threads';
 const TIMER_STATUSES = ['pending', 'fired', 'cancelled'];
+const TIMER_MODES = ['same_session', 'new_session'];
 
 /**
  * Stores dynamic wakeup timers scheduled by agents at runtime. Each pending timer
@@ -28,6 +29,11 @@ export class CreateAgentWakeupTimerTable1797343200000 implements ReversibleMigra
 				column('reason').text.notNull.comment(
 					'Note describing what the agent should check on wake',
 				),
+				column('mode')
+					.varchar(16)
+					.notNull.default("'same_session'")
+					.withEnumCheck(TIMER_MODES)
+					.comment('same_session or new_session'),
 				column('status')
 					.varchar(16)
 					.notNull.default("'pending'")

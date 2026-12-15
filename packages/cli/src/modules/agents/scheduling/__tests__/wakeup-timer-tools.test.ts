@@ -94,6 +94,7 @@ describe('createWakeupTimersTool', () => {
 			id: 'timer-1',
 			wakeAt: expectedWakeAt,
 			reason: 'Follow up in 30 minutes',
+			mode: 'same_session',
 		} as AgentWakeupTimer);
 
 		const tool = createWakeupTimersTool({
@@ -113,6 +114,7 @@ describe('createWakeupTimersTool', () => {
 			timerId: 'timer-1',
 			wakeAt: '2026-12-14T12:30:00.000Z',
 			reason: 'Follow up in 30 minutes',
+			mode: 'same_session',
 		});
 		expect(wakeupTimerService.scheduleWakeup).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -122,7 +124,46 @@ describe('createWakeupTimersTool', () => {
 				resourceId: 'draft-chat:user-1',
 				wakeAt: expectedWakeAt,
 				reason: 'Follow up in 30 minutes',
+				mode: 'same_session',
 			}),
+		);
+	});
+
+	it('passes mode: new_session through when scheduling a fresh-session wakeup', async () => {
+		const expectedWakeAt = new Date('2026-12-14T12:30:00.000Z');
+		wakeupTimerService.scheduleWakeup.mockResolvedValue({
+			id: 'timer-2',
+			wakeAt: expectedWakeAt,
+			reason: 'Run one-off check',
+			mode: 'new_session',
+		} as AgentWakeupTimer);
+
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await invoke(
+			tool,
+			{
+				action: 'schedule',
+				delaySeconds: 1800,
+				reason: 'Run one-off check',
+				mode: 'new_session',
+			},
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+
+		expect(result).toEqual({
+			status: 'scheduled',
+			timerId: 'timer-2',
+			wakeAt: '2026-12-14T12:30:00.000Z',
+			reason: 'Run one-off check',
+			mode: 'new_session',
+		});
+		expect(wakeupTimerService.scheduleWakeup).toHaveBeenCalledWith(
+			expect.objectContaining({ mode: 'new_session' }),
 		);
 	});
 

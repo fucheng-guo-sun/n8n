@@ -856,10 +856,13 @@ export interface AgentSessionStopResponse {
 	cancelRequested: boolean;
 }
 
+export type AgentWakeupTimerMode = 'same_session' | 'new_session';
+
 export interface AgentWakeupTimerDto {
 	id: string;
 	wakeAt: string;
 	reason: string;
+	mode?: AgentWakeupTimerMode;
 	createdAt: string;
 }
 
