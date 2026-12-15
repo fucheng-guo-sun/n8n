@@ -3,11 +3,7 @@ import { z } from 'zod';
 import type { AgentPlanTaskRef } from './task-cancellation';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
-import type {
-	AgentBuilderOpenSuspension,
-	AgentToolOutputFile,
-	AgentWakeupTimerDto,
-} from './types';
+import type { AgentBuilderOpenSuspension, AgentToolOutputFile, AgentWakeupTimerDto } from './types';
 
 export interface AgentBackgroundJobDto {
 	planTask?: AgentPlanTaskRef;
