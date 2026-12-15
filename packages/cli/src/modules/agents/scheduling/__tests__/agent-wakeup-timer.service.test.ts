@@ -4,7 +4,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { ScheduledTaskManager } from 'n8n-core';
+import type { InstanceSettings, ScheduledTaskManager } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import * as checkAccess from '@/permissions.ee/check-access';
@@ -46,6 +46,7 @@ describe('AgentWakeupTimerService', () => {
 	let systemAgents: ReturnType<typeof mock<SystemAgentRegistry>>;
 	let systemAgentExecution: ReturnType<typeof mock<SystemAgentExecutionService>>;
 	let scheduledTaskManager: ReturnType<typeof mock<ScheduledTaskManager>>;
+	let instanceSettings: ReturnType<typeof mock<InstanceSettings>>;
 	let executionService: ReturnType<typeof mock<AgentExecutionService>>;
 	let service: AgentWakeupTimerService;
 
@@ -62,6 +63,7 @@ describe('AgentWakeupTimerService', () => {
 			reason: 'Check build status',
 			mode: 'same_session',
 			status: 'pending',
+			metadata: null,
 			firedAt: null,
 			cancelledAt: null,
 			createdAt: now,
@@ -102,6 +104,8 @@ describe('AgentWakeupTimerService', () => {
 		systemAgentExecution = mock<SystemAgentExecutionService>();
 		scheduledTaskManager = mock<ScheduledTaskManager>();
 		scheduledTaskManager.registerOnce.mockReturnValue(true);
+		instanceSettings = mock<InstanceSettings>({ isLeader: true });
+		timerRepository.countPendingByAgent.mockResolvedValue(0);
 		executionService = mock<AgentExecutionService>();
 		executionService.classifyExistingDraftThread.mockResolvedValue({
 			usable: true,
@@ -124,6 +128,7 @@ describe('AgentWakeupTimerService', () => {
 			systemAgents,
 			systemAgentExecution,
 			scheduledTaskManager,
+			instanceSettings,
 		);
 	});
 
@@ -438,6 +443,106 @@ describe('AgentWakeupTimerService', () => {
 				threadId: 'thread-1',
 				executionId: '',
 			});
+		});
+	});
+
+	describe('standalone API wakeups & metadata', () => {
+		it('schedules a standalone new_session wakeup without threadId and stores metadata', async () => {
+			const wakeAt = new Date(now.getTime() + 120_000);
+			const created = makeTimer({
+				id: 'timer-standalone',
+				threadId: null,
+				mode: 'new_session',
+				wakeAt,
+				metadata: { source_app: 'calendar-ui', hidden: false },
+			});
+			timerRepository.create.mockResolvedValue(created);
+
+			const result = await service.scheduleWakeup({
+				threadId: null,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				resourceId: 'n8n-chat-production:user-1',
+				principalHash: null,
+				executionId: null,
+				wakeAt,
+				reason: 'Send daily digest',
+				mode: 'new_session',
+				metadata: { source_app: 'calendar-ui', hidden: false },
+			});
+
+			expect(result.id).toBe('timer-standalone');
+			expect(provisioner.provision).toHaveBeenCalledWith(
+				expect.objectContaining({
+					owner: {
+						ownerType: ScheduledJobOwnerType.AgentSession,
+						ownerId: 'agent:agent-1',
+						ownerMemberId: 'timer-standalone',
+					},
+				}),
+			);
+			expect(updates.notify).not.toHaveBeenCalled();
+		});
+
+		it('rejects same_session wakeups when threadId is null', async () => {
+			await expect(
+				service.scheduleWakeup({
+					threadId: null,
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					resourceId: 'n8n-chat-production:user-1',
+					principalHash: null,
+					executionId: null,
+					wakeAt: new Date(now.getTime() + 120_000),
+					reason: 'Resume thread',
+					mode: 'same_session',
+				}),
+			).rejects.toThrow(UserError);
+		});
+
+		it('filters out metadata.hidden timers by default in listWakeups', async () => {
+			const visible = makeTimer({ id: 't1', metadata: { source_app: 'calendar' } });
+			const hidden = makeTimer({ id: 't2', metadata: { hidden: true, source_app: 'cleanup' } });
+			timerRepository.findByFilter.mockResolvedValue([visible, hidden]);
+
+			const defaultList = await service.listWakeups({ projectId: 'project-1' });
+			expect(defaultList.map((t) => t.id)).toEqual(['t1']);
+
+			const allList = await service.listWakeups({ projectId: 'project-1', includeHidden: true });
+			expect(allList.map((t) => t.id)).toEqual(['t1', 't2']);
+		});
+
+		it('re-provisions execution when updateWakeup changes wakeAt', async () => {
+			const nextWakeAt = new Date(now.getTime() + 300_000);
+			const updated = makeTimer({
+				id: 'timer-standalone',
+				threadId: null,
+				mode: 'new_session',
+				wakeAt: nextWakeAt,
+				reason: 'Updated reason',
+			});
+			timerRepository.updatePending.mockResolvedValue(updated);
+
+			const result = await service.updateWakeup('project-1', 'agent-1', 'timer-standalone', {
+				wakeAt: nextWakeAt,
+				reason: 'Updated reason',
+			});
+
+			expect(result?.id).toBe('timer-standalone');
+			expect(provisioner.provision).toHaveBeenCalledWith(
+				expect.objectContaining({
+					desired: [
+						expect.objectContaining({
+							schedule: { kind: 'one_off', fireAt: nextWakeAt },
+						}),
+					],
+				}),
+			);
+		});
+
+		it('deregisters all fallback local timers on leader stepdown', () => {
+			service.stopAllLocalTimers();
+			expect(scheduledTaskManager.deregisterGroups).toHaveBeenCalledWith('agent-wakeup-timer');
 		});
 	});
 });

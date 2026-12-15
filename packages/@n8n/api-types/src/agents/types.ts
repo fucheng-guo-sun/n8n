@@ -857,12 +857,20 @@ export interface AgentSessionStopResponse {
 }
 
 export type AgentWakeupTimerMode = 'same_session' | 'new_session';
+export type AgentWakeupTimerStatus = 'pending' | 'fired' | 'cancelled';
 
 export interface AgentWakeupTimerDto {
 	id: string;
+	agentId?: string;
+	projectId?: string;
+	threadId?: string | null;
 	wakeAt: string;
 	reason: string;
 	mode?: AgentWakeupTimerMode;
+	status?: AgentWakeupTimerStatus;
+	metadata?: Record<string, unknown> | null;
+	firedAt?: string | null;
+	cancelledAt?: string | null;
 	createdAt: string;
 }
 

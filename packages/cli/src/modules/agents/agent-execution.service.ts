@@ -1180,6 +1180,7 @@ export class AgentExecutionService {
 			wakeAt: timer.wakeAt.toISOString(),
 			reason: timer.reason,
 			mode: timer.mode,
+			...(timer.metadata ? { metadata: timer.metadata } : {}),
 			createdAt: timer.createdAt.toISOString(),
 		}));
 		return {

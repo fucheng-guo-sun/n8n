@@ -7,7 +7,7 @@ export const AGENT_WAKEUP_TIMER_TASK_TYPE = 'agent:wakeup-timer';
 
 export interface AgentWakeupTimerJobPayload {
 	timerId: string;
-	threadId: string;
+	threadId: string | null;
 	agentId: string;
 }
 
@@ -18,7 +18,7 @@ export const isAgentWakeupTimerJobPayload = (
 	payload: Record<string, unknown>,
 ): payload is Record<string, unknown> & AgentWakeupTimerJobPayload =>
 	isNonEmptyString(payload.timerId) &&
-	isNonEmptyString(payload.threadId) &&
+	(payload.threadId === null || isNonEmptyString(payload.threadId)) &&
 	isNonEmptyString(payload.agentId);
 
 /** Unique job name for one wakeup timer. Timer ids are UUIDs. */

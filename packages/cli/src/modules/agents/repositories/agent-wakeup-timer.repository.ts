@@ -2,7 +2,11 @@ import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/d
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 
-import { AgentWakeupTimer, type AgentWakeupTimerMode } from '../entities/agent-wakeup-timer.entity';
+import {
+	AgentWakeupTimer,
+	type AgentWakeupTimerMode,
+	type AgentWakeupTimerStatus,
+} from '../entities/agent-wakeup-timer.entity';
 
 class AgentWakeupTimerTable extends BaseRepository<AgentWakeupTimer> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -12,7 +16,7 @@ class AgentWakeupTimerTable extends BaseRepository<AgentWakeupTimer> {
 
 export interface CreateAgentWakeupTimerInput {
 	id: string;
-	threadId: string;
+	threadId: string | null;
 	agentId: string;
 	projectId: string;
 	resourceId: string;
@@ -21,6 +25,23 @@ export interface CreateAgentWakeupTimerInput {
 	wakeAt: Date;
 	reason: string;
 	mode?: AgentWakeupTimerMode;
+	metadata?: Record<string, unknown> | null;
+}
+
+export interface AgentWakeupTimerListFilter {
+	projectId: string;
+	agentId?: string;
+	threadId?: string;
+	status?: AgentWakeupTimerStatus | 'all';
+	from?: Date;
+	to?: Date;
+	limit?: number;
+}
+
+export interface UpdateAgentWakeupTimerInput {
+	wakeAt?: Date;
+	reason?: string;
+	metadata?: Record<string, unknown> | null;
 }
 
 export interface ThreadNextWakeup {
@@ -47,6 +68,7 @@ export class AgentWakeupTimerRepository {
 		const entity = manager.create(AgentWakeupTimer, {
 			...input,
 			mode: input.mode ?? 'same_session',
+			metadata: input.metadata ?? null,
 			status: 'pending',
 			firedAt: null,
 			cancelledAt: null,
@@ -56,6 +78,48 @@ export class AgentWakeupTimerRepository {
 
 	async findById(id: string, ctx: OperationContext = {}): Promise<AgentWakeupTimer | null> {
 		return await this.table.managerFor(ctx).findOneBy(AgentWakeupTimer, { id });
+	}
+
+	async findByIdForAgent(
+		id: string,
+		projectId: string,
+		agentId: string,
+		ctx: OperationContext = {},
+	): Promise<AgentWakeupTimer | null> {
+		return await this.table.managerFor(ctx).findOneBy(AgentWakeupTimer, { id, projectId, agentId });
+	}
+
+	async findByFilter(
+		filter: AgentWakeupTimerListFilter,
+		ctx: OperationContext = {},
+	): Promise<AgentWakeupTimer[]> {
+		const qb = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentWakeupTimer, 'timer')
+			.where('timer.projectId = :projectId', { projectId: filter.projectId });
+
+		if (filter.agentId) {
+			qb.andWhere('timer.agentId = :agentId', { agentId: filter.agentId });
+		}
+		if (filter.threadId) {
+			qb.andWhere('timer.threadId = :threadId', { threadId: filter.threadId });
+		}
+		const status = filter.status ?? 'pending';
+		if (status !== 'all') {
+			qb.andWhere('timer.status = :status', { status });
+		}
+		if (filter.from) {
+			qb.andWhere('timer.wakeAt >= :from', { from: filter.from });
+		}
+		if (filter.to) {
+			qb.andWhere('timer.wakeAt <= :to', { to: filter.to });
+		}
+
+		qb.orderBy('timer.wakeAt', 'ASC').addOrderBy('timer.createdAt', 'ASC');
+		if (filter.limit) {
+			qb.take(filter.limit);
+		}
+		return await qb.getMany();
 	}
 
 	async findPendingByThread(
@@ -75,6 +139,13 @@ export class AgentWakeupTimerRepository {
 		});
 	}
 
+	async countPendingByAgent(agentId: string, ctx: OperationContext = {}): Promise<number> {
+		return await this.table.managerFor(ctx).countBy(AgentWakeupTimer, {
+			agentId,
+			status: 'pending',
+		});
+	}
+
 	async findNextPendingByThreadIds(
 		threadIds: string[],
 		ctx: OperationContext = {},
@@ -89,6 +160,7 @@ export class AgentWakeupTimerRepository {
 		});
 
 		for (const row of rows) {
+			if (!row.threadId) continue;
 			const existing = result.get(row.threadId);
 			if (!existing) {
 				result.set(row.threadId, { nextWakeAt: row.wakeAt, count: 1 });
@@ -120,8 +192,39 @@ export class AgentWakeupTimerRepository {
 			.select('DISTINCT timer.threadId', 'threadId')
 			.where('timer.projectId = :projectId', { projectId })
 			.andWhere('timer.status = :status', { status: 'pending' })
+			.andWhere('timer.threadId IS NOT NULL')
 			.getRawMany<{ threadId: string }>();
 		return rows.map((row) => row.threadId);
+	}
+
+	async updatePending(
+		id: string,
+		projectId: string,
+		agentId: string,
+		patch: UpdateAgentWakeupTimerInput,
+		ctx: OperationContext = {},
+	): Promise<AgentWakeupTimer | null> {
+		const updates: Partial<Pick<AgentWakeupTimer, 'wakeAt' | 'reason' | 'metadata'>> = {};
+		if (patch.wakeAt !== undefined) updates.wakeAt = patch.wakeAt;
+		if (patch.reason !== undefined) updates.reason = patch.reason;
+		if (patch.metadata !== undefined) updates.metadata = patch.metadata;
+		if (Object.keys(updates).length === 0) {
+			const existing = await this.findByIdForAgent(id, projectId, agentId, ctx);
+			return existing?.status === 'pending' ? existing : null;
+		}
+
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(AgentWakeupTimer)
+			.set(updates)
+			.where('id = :id', { id })
+			.andWhere('projectId = :projectId', { projectId })
+			.andWhere('agentId = :agentId', { agentId })
+			.andWhere('status = :status', { status: 'pending' })
+			.execute();
+		if ((result.affected ?? 0) === 0) return null;
+		return await this.findByIdForAgent(id, projectId, agentId, ctx);
 	}
 
 	/**
@@ -143,7 +246,30 @@ export class AgentWakeupTimerRepository {
 
 	async cancelById(
 		id: string,
-		threadId: string,
+		threadId: string | null,
+		now: Date,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		const qb = this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(AgentWakeupTimer)
+			.set({ status: 'cancelled', cancelledAt: now })
+			.where('id = :id', { id })
+			.andWhere('status = :status', { status: 'pending' });
+		if (threadId !== null) {
+			qb.andWhere('threadId = :threadId', { threadId });
+		} else {
+			qb.andWhere('threadId IS NULL');
+		}
+		const update = await qb.execute();
+		return (update.affected ?? 0) > 0;
+	}
+
+	async cancelByIdForAgent(
+		id: string,
+		projectId: string,
+		agentId: string,
 		now: Date,
 		ctx: OperationContext = {},
 	): Promise<boolean> {
@@ -153,7 +279,8 @@ export class AgentWakeupTimerRepository {
 			.update(AgentWakeupTimer)
 			.set({ status: 'cancelled', cancelledAt: now })
 			.where('id = :id', { id })
-			.andWhere('threadId = :threadId', { threadId })
+			.andWhere('projectId = :projectId', { projectId })
+			.andWhere('agentId = :agentId', { agentId })
 			.andWhere('status = :status', { status: 'pending' })
 			.execute();
 		return (update.affected ?? 0) > 0;

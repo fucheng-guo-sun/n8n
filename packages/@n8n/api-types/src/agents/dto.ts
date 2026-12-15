@@ -1336,3 +1336,36 @@ export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchem
 export class AgentSlackAccessOptionsQueryDto extends Z.class(
 	AgentHitlOptionsQuerySchema.pick({ credentialId: true, query: true, cursor: true }).shape,
 ) {}
+
+const wakeupTimerMetadataSchema = z.record(z.string(), z.unknown());
+
+export class CreateAgentWakeupTimerDto extends Z.class({
+	wakeAt: z.string().datetime({ offset: true }),
+	reason: z.string().trim().min(1).max(1000),
+	mode: z.enum(['same_session', 'new_session']).optional(),
+	threadId: z.string().min(1).max(128).nullable().optional(),
+	metadata: wakeupTimerMetadataSchema.nullable().optional(),
+}) {}
+
+export class UpdateAgentWakeupTimerDto extends Z.class({
+	wakeAt: z.string().datetime({ offset: true }).optional(),
+	reason: z.string().trim().min(1).max(1000).optional(),
+	metadata: wakeupTimerMetadataSchema.nullable().optional(),
+}) {}
+
+export class ListAgentWakeupTimersQueryDto extends Z.class({
+	agentId: z.string().min(1).max(36).optional(),
+	threadId: z.string().min(1).max(128).optional(),
+	status: z.enum(['pending', 'fired', 'cancelled', 'all']).optional(),
+	from: z.string().datetime({ offset: true }).optional(),
+	to: z.string().datetime({ offset: true }).optional(),
+	includeHidden: booleanFromString.optional(),
+	limit: z
+		.string()
+		.regex(/^\d+$/, 'Param `limit` must be a positive integer')
+		.transform(Number)
+		.refine((limit) => limit >= 1 && limit <= 200, {
+			message: 'Param `limit` must be between 1 and 200',
+		})
+		.optional(),
+}) {}

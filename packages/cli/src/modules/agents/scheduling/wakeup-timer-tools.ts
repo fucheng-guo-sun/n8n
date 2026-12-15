@@ -42,6 +42,12 @@ const wakeupTimersInputSchema = z.discriminatedUnion('action', [
 			.describe(
 				'Whether to resume this conversation thread ("same_session", default) or start a fresh ephemeral session ("new_session", like a one-off scheduled run without requiring publishing).',
 			),
+		metadata: z
+			.record(z.string(), z.unknown())
+			.optional()
+			.describe(
+				'Optional JSON metadata object (e.g. { "source_app": "slack", "hidden": true }) for clients or calendar views.',
+			),
 	}),
 	z.object({
 		action: z.literal('list'),
@@ -95,6 +101,7 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 						wakeAt: timer.wakeAt.toISOString(),
 						reason: timer.reason,
 						mode: timer.mode,
+						...(timer.metadata ? { metadata: timer.metadata } : {}),
 					})),
 				};
 			}
@@ -153,6 +160,7 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 					wakeAt,
 					reason: input.reason,
 					mode: input.mode ?? 'same_session',
+					metadata: input.metadata ?? null,
 				});
 				return {
 					status: 'scheduled',
@@ -160,6 +168,7 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 					wakeAt: timer.wakeAt.toISOString(),
 					reason: timer.reason,
 					mode: timer.mode,
+					...(timer.metadata ? { metadata: timer.metadata } : {}),
 				};
 			} catch (error) {
 				return {
