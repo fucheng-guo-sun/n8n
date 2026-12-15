@@ -1279,6 +1279,18 @@ export class AgentsService {
 				error: error instanceof Error ? error.message : error,
 			});
 		}
+
+		try {
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService).cancelAllForAgent(agentId);
+		} catch (error) {
+			this.logger.warn('Failed to cancel wakeup timers on agent delete', {
+				agentId,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
 	}
 
 	private async clearDeletedAgentTestChats(agentId: string): Promise<void> {

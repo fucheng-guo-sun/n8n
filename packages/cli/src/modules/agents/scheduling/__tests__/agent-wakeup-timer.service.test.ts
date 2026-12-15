@@ -544,5 +544,76 @@ describe('AgentWakeupTimerService', () => {
 			service.stopAllLocalTimers();
 			expect(scheduledTaskManager.deregisterGroups).toHaveBeenCalledWith('agent-wakeup-timer');
 		});
+
+		it('cancels all pending timers for an agent across threads and standalone owners', async () => {
+			timerRepository.cancelAllPendingForAgent.mockResolvedValue([
+				{
+					id: 'timer-thread',
+					threadId: 'thread-1',
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					executionId: 'exec-1',
+				},
+				{
+					id: 'timer-standalone',
+					threadId: null,
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					executionId: null,
+				},
+			]);
+
+			const count = await service.cancelAllForAgent('agent-1');
+
+			expect(count).toBe(2);
+			expect(timerRepository.cancelAllPendingForAgent).toHaveBeenCalledWith(
+				'agent-1',
+				expect.any(Date),
+				undefined,
+			);
+			expect(scheduledTaskManager.deregisterTarget).toHaveBeenCalledWith(
+				{ type: 'agent-wakeup-timer', id: 'thread-1' },
+				'timer-thread',
+			);
+			expect(scheduledTaskManager.deregisterTarget).toHaveBeenCalledWith(
+				{ type: 'agent-wakeup-timer', id: 'agent:agent-1' },
+				'timer-standalone',
+			);
+			expect(provisioner.deprovisionOwnerMember).toHaveBeenCalledTimes(2);
+			expect(provisioner.deprovisionOwner).toHaveBeenCalledWith({
+				ownerType: ScheduledJobOwnerType.AgentSession,
+				ownerId: 'agent:agent-1',
+			});
+			expect(updates.notify).toHaveBeenCalledWith({
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				executionId: 'exec-1',
+			});
+			expect(updates.notifyBackgroundJobsUpdated).toHaveBeenCalledWith('agent-1', 'thread-1');
+		});
+
+		it('cancels only published timers on unpublish without clearing standalone draft owners', async () => {
+			timerRepository.cancelAllPendingForAgent.mockResolvedValue([
+				{
+					id: 'timer-prod',
+					threadId: 'thread-prod',
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					executionId: null,
+				},
+			]);
+
+			const count = await service.cancelAllForAgent('agent-1', { publishedOnly: true });
+
+			expect(count).toBe(1);
+			expect(timerRepository.cancelAllPendingForAgent).toHaveBeenCalledWith(
+				'agent-1',
+				expect.any(Date),
+				{ publishedOnly: true },
+			);
+			expect(provisioner.deprovisionOwnerMember).toHaveBeenCalledTimes(1);
+			expect(provisioner.deprovisionOwner).not.toHaveBeenCalled();
+		});
 	});
 });

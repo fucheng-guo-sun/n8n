@@ -330,4 +330,57 @@ export class AgentWakeupTimerRepository {
 			return cancelled.map((timer) => timer.id);
 		});
 	}
+
+	/**
+	 * Cancels pending wakeup timers for an agent (optionally only published/non-draft ones)
+	 * and returns the rows that transitioned from `pending` to `cancelled`.
+	 */
+	async cancelAllPendingForAgent(
+		agentId: string,
+		now: Date,
+		options?: { publishedOnly?: boolean },
+		ctx: OperationContext = {},
+	): Promise<
+		Pick<AgentWakeupTimer, 'id' | 'threadId' | 'projectId' | 'agentId' | 'executionId'>[]
+	> {
+		return await this.transactionRunner.run(ctx, async (txCtx) => {
+			const qb = this.table
+				.managerFor(txCtx)
+				.createQueryBuilder(AgentWakeupTimer, 'timer')
+				.select([
+					'timer.id',
+					'timer.threadId',
+					'timer.projectId',
+					'timer.agentId',
+					'timer.executionId',
+				])
+				.where('timer.agentId = :agentId', { agentId })
+				.andWhere('timer.status = :status', { status: 'pending' });
+			if (options?.publishedOnly) {
+				qb.andWhere('timer.resourceId NOT LIKE :draftPrefix', { draftPrefix: 'draft-chat:%' });
+			}
+			const pending = await qb.getMany();
+			if (pending.length === 0) return [];
+
+			const ids = pending.map((timer) => timer.id);
+			const update = await this.table
+				.managerFor(txCtx)
+				.createQueryBuilder()
+				.update(AgentWakeupTimer)
+				.set({ status: 'cancelled', cancelledAt: now })
+				.where('id IN (:...ids)', { ids })
+				.andWhere('status = :status', { status: 'pending' })
+				.execute();
+
+			const affected = update.affected ?? 0;
+			if (affected === 0) return [];
+			if (affected === ids.length) return pending;
+
+			const cancelled = await this.table.managerFor(txCtx).find(AgentWakeupTimer, {
+				where: { id: In(ids), status: 'cancelled', cancelledAt: now },
+				select: { id: true, threadId: true, projectId: true, agentId: true, executionId: true },
+			});
+			return cancelled;
+		});
+	}
 }

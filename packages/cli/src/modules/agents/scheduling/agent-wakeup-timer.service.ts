@@ -381,6 +381,34 @@ export class AgentWakeupTimerService {
 	}
 
 	/**
+	 * Cancels pending wakeup timers for an agent (all, or published-only on unpublish),
+	 * deregistering in-memory tasks and deprovisioning durable scheduler jobs.
+	 */
+	async cancelAllForAgent(agentId: string, options?: { publishedOnly?: boolean }): Promise<number> {
+		const cancelled = await this.timerRepository.cancelAllPendingForAgent(
+			agentId,
+			new Date(),
+			options,
+		);
+		const notifiedThreads = new Set<string>();
+		for (const timer of cancelled) {
+			const ownerId = ownerIdFor(timer);
+			this.scheduledTaskManager.deregisterTarget(wakeupTaskGroup(ownerId), timer.id);
+			await this.deprovisionTimerSafely(ownerId, timer.id);
+			if (timer.threadId && !notifiedThreads.has(timer.threadId)) {
+				notifiedThreads.add(timer.threadId);
+				this.notifyThreadUpdated(timer.projectId, timer.agentId, timer.threadId, timer.executionId);
+			}
+		}
+		if (!options?.publishedOnly) {
+			const standaloneOwner = standaloneWakeupOwnerId(agentId);
+			this.scheduledTaskManager.deregisterGroup(wakeupTaskGroup(standaloneOwner));
+			await this.deprovisionThreadSafely(standaloneOwner);
+		}
+		return cancelled.length;
+	}
+
+	/**
 	 * Clears in-process scheduled tasks and durable scheduler jobs for a thread whose DB
 	 * rows were already removed by cascade delete.
 	 */
@@ -570,6 +598,7 @@ export class AgentWakeupTimerService {
 			threadId,
 			executionId: executionId ?? '',
 		});
+		this.updates.notifyBackgroundJobsUpdated(agentId, threadId);
 	}
 
 	private async dispatchWakeTurn(timer: AgentWakeupTimer): Promise<'dispatched' | 'stale'> {
