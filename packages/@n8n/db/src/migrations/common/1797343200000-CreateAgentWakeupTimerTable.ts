@@ -9,7 +9,7 @@ const TIMER_STATUSES = ['pending', 'fired', 'cancelled'];
  * backs a durable one-off scheduler job and is shown as a waiting state in the
  * session view until it fires or is cancelled.
  */
-export class CreateAgentWakeupTimerTable1797256547852 implements ReversibleMigration {
+export class CreateAgentWakeupTimerTable1797343200000 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(WAKEUP_TIMER_TABLE)
 			.withColumns(
