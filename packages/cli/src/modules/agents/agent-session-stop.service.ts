@@ -84,11 +84,14 @@ export class AgentSessionStopService {
 				});
 			}
 		} finally {
-			await Promise.all([
-				this.chatExecutionService.cancelSessionWork(agentId, threadId, executionIds),
-				this.attachments.deleteByIds(attachmentIds),
-			]);
-			await this.cancelWakeupsSafely(threadId, { projectId, agentId });
+			try {
+				await Promise.all([
+					this.chatExecutionService.cancelSessionWork(agentId, threadId, executionIds),
+					this.attachments.deleteByIds(attachmentIds),
+				]);
+			} finally {
+				await this.cancelWakeupsSafely(threadId, { projectId, agentId });
+			}
 		}
 
 		return { cancelRequested: true };
@@ -127,14 +130,14 @@ export class AgentSessionStopService {
 
 	/** Internal cleanup includes system and delegated sessions in this project. */
 	async stopProjectSessions(projectId: string): Promise<void> {
-		let threadsWithWakeups = new Set<string>();
+		let threadsWithWakeups: Set<string> | null = null;
 		if (this.wakeupTimerService) {
 			try {
 				threadsWithWakeups = new Set(
 					await this.wakeupTimerService.findPendingThreadIdsByProject(projectId),
 				);
 			} catch {
-				// Best effort: fall back to stopping sessions even if wakeup lookup fails.
+				// Best effort: fall back to cancelling wakeups for every thread when lookup fails.
 			}
 		}
 
@@ -154,7 +157,7 @@ export class AgentSessionStopService {
 					await this.publisher.publishCommand({ command: 'stop-agent-session', payload });
 				if (thread.agentId)
 					await this.chatExecutionService.cancelProjectSessionWork(thread.agentId, thread.id);
-				if (threadsWithWakeups.has(thread.id)) {
+				if (threadsWithWakeups === null || threadsWithWakeups.has(thread.id)) {
 					await this.cancelWakeupsSafely(thread.id);
 				}
 			} catch (error) {

@@ -880,7 +880,7 @@ describe('AgentSessionTimelinePanel', () => {
 		expect(wrapper.get('[data-test-id="agent-session-waiting-title"]').text()).toContain(
 			'Waking up in 30m',
 		);
-		expect(wrapper.find('[data-test-id="agent-session-waiting-time"]').exists()).toBe(true);
+		expect(wrapper.get('[data-test-id="agent-session-waiting-time"]').text().trim()).not.toBe('');
 
 		await wrapper.get('[data-test-id="agent-session-waiting-stop"]').trigger('click');
 		expect(wrapper.emitted('stop')).toHaveLength(1);

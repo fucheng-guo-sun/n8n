@@ -1,9 +1,9 @@
-import { ControllerRegistryMetadata } from '@n8n/decorators';
 import type { AuthenticatedRequest, User } from '@n8n/db';
-import { Container } from '@n8n/di';
 import { NotFoundError, UserError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
+
+import { expectProjectScopedAgentRoutes } from './test-utils/controller-route-metadata';
 
 import { AgentWakeupsController } from '../agent-wakeups.controller';
 import type { ProjectAgent } from '../entities/agent.entity';
@@ -56,19 +56,7 @@ describe('AgentWakeupsController', () => {
 	});
 
 	describe('route access scopes', () => {
-		const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
-			AgentWakeupsController as never,
-		);
-		const routeCases = Array.from(metadata.routes.entries()).map(([handlerName, route]) => ({
-			handlerName,
-			route,
-		}));
-
-		it.each(routeCases)('$handlerName is gated by a project-scoped agent:* check', ({ route }) => {
-			expect(route.accessScope).toBeDefined();
-			expect(route.accessScope?.globalOnly).toBe(false);
-			expect(route.accessScope?.scope.startsWith('agent:')).toBe(true);
-		});
+		expectProjectScopedAgentRoutes(AgentWakeupsController);
 	});
 
 	it('lists project-wide wakeups with calendar filters', async () => {
