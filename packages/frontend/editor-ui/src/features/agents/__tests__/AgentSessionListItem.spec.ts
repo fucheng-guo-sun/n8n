@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
-import AgentSessionListItem from '../components/AgentSessionListItem.vue';
-import type { SessionTreeRow } from '../utils/session-tree';
+import AgentSessionListItem from '@/features/agents/components/AgentSessionListItem.vue';
+import type { SessionTreeRow } from '@/features/agents/utils/session-tree';
 
 vi.mock('@/features/agents/composables/useAgentsN8nChatVariantC', () => ({
 	n8nChatOriginLabelKey: () => 'agentSessions.origin.n8nChat',
@@ -34,7 +34,6 @@ function makeRow(overrides: Partial<SessionTreeRow['thread']> = {}): SessionTree
 			parentThreadId: null,
 			parentAgentId: null,
 			taskId: null,
-			taskVersionId: null,
 			testTaskId: null,
 			taskStop: null,
 			testChat: false,

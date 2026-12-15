@@ -604,7 +604,7 @@ useKeybindings({
 			</div>
 			<N8nButton
 				v-if="props.canStop"
-				variant="subtle"
+				variant="outline"
 				size="small"
 				icon="square"
 				:loading="props.stopLoading"

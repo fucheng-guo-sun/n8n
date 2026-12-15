@@ -512,6 +512,7 @@ export class AgentWakeupTimerService {
 		const orchestrator = Container.get(AgentExecutionOrchestratorService);
 
 		let outcome: 'dispatched' | 'stale' = 'dispatched';
+		let started = false;
 		await lockService.withLease(
 			LockNamespace.KNOWN_LOCKS,
 			`agent-background-wake:${timer.threadId}`,
@@ -528,14 +529,32 @@ export class AgentWakeupTimerService {
 				if (state.running || state.suspendedCheckpoint !== null || hasQueued) {
 					throw new OperationalError('Agent session is busy; deferring wakeup timer');
 				}
-				await orchestrator.executeForWake({
-					agentId: agent.id,
-					projectId: agent.projectId,
-					message,
-					memory: { threadId: timer.threadId, resourceId: timer.resourceId },
-					abortSignal: signal,
-					identity,
-				});
+				try {
+					await orchestrator.executeForWake({
+						agentId: agent.id,
+						projectId: agent.projectId,
+						message,
+						memory: { threadId: timer.threadId, resourceId: timer.resourceId },
+						abortSignal: signal,
+						identity,
+						onRuntimeStarted: () => {
+							started = true;
+						},
+					});
+				} catch (error) {
+					// Once the runtime has started, retrying would repeat tool side effects.
+					// Mark the timer fired and let the recorded execution capture the error.
+					if (started) {
+						this.logger.warn('Wakeup timer turn failed after runtime started; not retrying', {
+							timerId: timer.id,
+							threadId: timer.threadId,
+							error: error instanceof Error ? error.message : String(error),
+						});
+						outcome = 'dispatched';
+						return;
+					}
+					throw error;
+				}
 				outcome = 'dispatched';
 			},
 			{ waitTimeoutMs: WAKE_LOCK_WAIT_MS, leaseTtlMs: WAKE_LOCK_TTL_MS },
