@@ -2,6 +2,7 @@ import { ScheduledJobMisfirePolicy, ScheduledJobOwnerType } from '@n8n/constants
 import type { GlobalConfig } from '@n8n/config';
 import type { Logger } from '@n8n/backend-common';
 import type { User, UserRepository } from '@n8n/db';
+import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -9,6 +10,7 @@ import * as checkAccess from '@/permissions.ee/check-access';
 import type { AgentSessionScheduledJobOwner } from '@/scheduling/agent-session-scheduled-job-owner';
 import type { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 
+import { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentExecutionUpdateBroadcaster } from '../../agent-execution-update-broadcaster';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
@@ -42,6 +44,7 @@ describe('AgentWakeupTimerService', () => {
 	let integrationRegistry: ReturnType<typeof mock<ChatIntegrationRegistry>>;
 	let systemAgents: ReturnType<typeof mock<SystemAgentRegistry>>;
 	let systemAgentExecution: ReturnType<typeof mock<SystemAgentExecutionService>>;
+	let executionService: ReturnType<typeof mock<AgentExecutionService>>;
 	let service: AgentWakeupTimerService;
 
 	const makeTimer = (overrides: Partial<AgentWakeupTimer> = {}): AgentWakeupTimer =>
@@ -53,7 +56,7 @@ describe('AgentWakeupTimerService', () => {
 			resourceId: 'draft-chat:user-1',
 			principalHash: null,
 			executionId: 'exec-1',
-			wakeAt: new Date(now.getTime() + 30 * 60_000),
+			wakeAt: new Date(now.getTime() - 1_000),
 			reason: 'Check build status',
 			status: 'pending',
 			firedAt: null,
@@ -88,11 +91,18 @@ describe('AgentWakeupTimerService', () => {
 		messageQueue = mock<AgentMessageQueueService>();
 		agentRepository = mock<AgentRepository>();
 		threadRepository = mock<AgentExecutionThreadRepository>();
+		threadRepository.isScheduleTest.mockResolvedValue(false);
 		userRepository = mock<UserRepository>();
 		integrationRegistry = mock<ChatIntegrationRegistry>();
 		systemAgents = mock<SystemAgentRegistry>();
 		systemAgents.get.mockReturnValue(undefined);
 		systemAgentExecution = mock<SystemAgentExecutionService>();
+		executionService = mock<AgentExecutionService>();
+		executionService.classifyExistingDraftThread.mockResolvedValue({
+			usable: true,
+			previewChat: true,
+		});
+		Container.set(AgentExecutionService, executionService);
 
 		service = new AgentWakeupTimerService(
 			logger,
@@ -113,11 +123,29 @@ describe('AgentWakeupTimerService', () => {
 
 	afterEach(() => {
 		service.onShutdown();
+		Container.reset();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
 
 	describe('scheduleWakeup', () => {
+		it('rejects schedule-test sessions', async () => {
+			threadRepository.isScheduleTest.mockResolvedValue(true);
+
+			await expect(
+				service.scheduleWakeup({
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					resourceId: 'draft-chat:user-1',
+					principalHash: null,
+					executionId: 'exec-1',
+					wakeAt: new Date(now.getTime() + 60_000),
+					reason: 'Check later',
+				}),
+			).rejects.toThrow(UserError);
+		});
+
 		it('rejects wake times less than 10 seconds in the future', async () => {
 			await expect(
 				service.scheduleWakeup({
@@ -234,6 +262,40 @@ describe('AgentWakeupTimerService', () => {
 
 			expect(timerRepository.cancelById).toHaveBeenCalledWith('timer-1', 'thread-1', now);
 		});
+
+		it('uses an in-process fallback timer when the durable scheduler is disabled and re-arms delays above 24.8 days', async () => {
+			globalConfig.scheduler.enabled = false;
+			const wakeAt = new Date(now.getTime() + 29 * 24 * 60 * 60 * 1000);
+			const created = makeTimer({ wakeAt });
+			timerRepository.countPendingByThread.mockResolvedValue(0);
+			timerRepository.create.mockResolvedValue(created);
+			timerRepository.findById.mockResolvedValue(created);
+			timerRepository.claimForFire.mockResolvedValue(true);
+			threadRepository.findOneBy.mockResolvedValue({ id: 'thread-1' } as AgentExecutionThread);
+			userRepository.findByIdWithRole.mockResolvedValue({ id: 'user-1', disabled: false } as User);
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+
+			await service.scheduleWakeup({
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				resourceId: 'draft-chat:user-1',
+				principalHash: null,
+				executionId: 'exec-1',
+				wakeAt,
+				reason: 'Check monthly report',
+			});
+
+			expect(provisioner.provision).not.toHaveBeenCalled();
+
+			// Advance past Node's ~24.8-day setTimeout cap: should re-arm, not fire early.
+			await vi.advanceTimersByTimeAsync(25 * 24 * 60 * 60 * 1000);
+			expect(messageQueue.enqueue).not.toHaveBeenCalled();
+
+			// Advance remaining 4+ days to reach wakeAt: now it fires.
+			await vi.advanceTimersByTimeAsync(4 * 24 * 60 * 60 * 1000 + 1_000);
+			expect(messageQueue.enqueue).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	describe('handleScheduledFire', () => {
@@ -244,19 +306,22 @@ describe('AgentWakeupTimerService', () => {
 
 			expect(outcome).toBe('stale');
 			expect(messageQueue.enqueue).not.toHaveBeenCalled();
+			expect(provisioner.deprovisionOwnerMember).not.toHaveBeenCalled();
 		});
 
-		it('returns duplicate without enqueuing a turn when claimForFire loses a race', async () => {
-			timerRepository.findById.mockResolvedValue(makeTimer());
-			timerRepository.claimForFire.mockResolvedValue(false);
+		it('leaves the timer pending when dispatch fails so a retry can succeed', async () => {
+			const timer = makeTimer({ resourceId: 'draft-chat:user-1' });
+			timerRepository.findById.mockResolvedValue(timer);
+			threadRepository.findOneBy.mockResolvedValue({ id: 'thread-1' } as AgentExecutionThread);
+			userRepository.findByIdWithRole.mockResolvedValue({ id: 'user-1', disabled: false } as User);
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			messageQueue.enqueue.mockRejectedValueOnce(new Error('transient DB error'));
 
-			const outcome = await service.handleScheduledFire('timer-1');
-
-			expect(outcome).toBe('duplicate');
-			expect(messageQueue.enqueue).not.toHaveBeenCalled();
+			await expect(service.handleScheduledFire('timer-1')).rejects.toThrow('transient DB error');
+			expect(timerRepository.claimForFire).not.toHaveBeenCalled();
 		});
 
-		it('enqueues a hidden message for a draft chat session and deprovisions the job', async () => {
+		it('enqueues a hidden message for a preview draft chat session without deprovisioning the running job', async () => {
 			const timer = makeTimer({ resourceId: 'draft-chat:user-1' });
 			timerRepository.findById.mockResolvedValue(timer);
 			timerRepository.claimForFire.mockResolvedValue(true);
@@ -267,11 +332,13 @@ describe('AgentWakeupTimerService', () => {
 			const outcome = await service.handleScheduledFire('timer-1');
 
 			expect(outcome).toBe('dispatched');
-			expect(provisioner.deprovisionOwnerMember).toHaveBeenCalledWith({
-				ownerType: ScheduledJobOwnerType.AgentSession,
-				ownerId: 'thread-1',
-				ownerMemberId: 'timer-1',
-			});
+			expect(provisioner.deprovisionOwnerMember).not.toHaveBeenCalled();
+			expect(executionService.classifyExistingDraftThread).toHaveBeenCalledWith(
+				'thread-1',
+				'project-1',
+				'agent-1',
+				'user-1',
+			);
 			expect(messageQueue.enqueue).toHaveBeenCalledWith({
 				agentId: 'agent-1',
 				projectId: 'project-1',
@@ -287,6 +354,7 @@ describe('AgentWakeupTimerService', () => {
 					messageId: 'wakeup-timer:timer-1',
 				},
 			});
+			expect(timerRepository.claimForFire).toHaveBeenCalledWith('timer-1', expect.any(Date));
 		});
 
 		it('enqueues a hidden published message for an n8n-chat production session', async () => {

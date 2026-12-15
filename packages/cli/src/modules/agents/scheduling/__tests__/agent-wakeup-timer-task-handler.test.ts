@@ -24,8 +24,10 @@ describe('AgentWakeupTimerTaskHandler', () => {
 		logger.scoped.mockReturnValue(logger);
 		wakeupTimerService = mock<AgentWakeupTimerService>();
 		report = mock<DispatchReporter>();
-		report.dispatched.mockReturnValue({ outcome: 'dispatched' } as never);
-		report.notDispatched.mockReturnValue({ outcome: 'not-dispatched' } as never);
+		const dispatchedReceipt = mock<ReturnType<DispatchReporter['dispatched']>>();
+		const notDispatchedReceipt = mock<ReturnType<DispatchReporter['notDispatched']>>();
+		report.dispatched.mockReturnValue(dispatchedReceipt);
+		report.notDispatched.mockReturnValue(notDispatchedReceipt);
 
 		handler = new AgentWakeupTimerTaskHandler(logger, wakeupTimerService);
 	});
@@ -45,7 +47,8 @@ describe('AgentWakeupTimerTaskHandler', () => {
 		);
 
 		expect(wakeupTimerService.handleScheduledFire).toHaveBeenCalledWith('timer-1');
-		expect(result).toEqual({ outcome: 'dispatched' });
+		expect(report.dispatched).toHaveBeenCalledTimes(1);
+		expect(result).toBe(report.dispatched.mock.results[0].value);
 	});
 
 	it.each(['stale', 'duplicate'] as const)(
@@ -58,7 +61,8 @@ describe('AgentWakeupTimerTaskHandler', () => {
 				report,
 			);
 
-			expect(result).toEqual({ outcome: 'not-dispatched' });
+			expect(report.notDispatched).toHaveBeenCalledTimes(1);
+			expect(result).toBe(report.notDispatched.mock.results[0].value);
 		},
 	);
 });

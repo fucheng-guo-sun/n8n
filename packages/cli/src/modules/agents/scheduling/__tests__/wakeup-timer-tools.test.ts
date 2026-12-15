@@ -1,4 +1,5 @@
-import type { ToolContext } from '@n8n/agents';
+import type { BuiltTool, ToolContext } from '@n8n/agents';
+import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentWakeupTimer } from '../../entities/agent-wakeup-timer.entity';
@@ -13,6 +14,11 @@ describe('createWakeupTimersTool', () => {
 		({
 			persistence,
 		}) as unknown as ToolContext;
+
+	const invoke = async (tool: BuiltTool, input: unknown, ctx: ToolContext) => {
+		expect(tool.handler).toBeDefined();
+		return await tool.handler!(input, ctx);
+	};
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -31,7 +37,7 @@ describe('createWakeupTimersTool', () => {
 			wakeupTimerService,
 		});
 
-		const result = await tool.handler({ action: 'list' }, makeCtx(undefined));
+		const result = await invoke(tool, { action: 'list' }, makeCtx(undefined));
 
 		expect(result).toEqual({
 			status: 'rejected',
@@ -46,7 +52,8 @@ describe('createWakeupTimersTool', () => {
 			wakeupTimerService,
 		});
 
-		const result = await tool.handler(
+		const result = await invoke(
+			tool,
 			{ action: 'schedule', delaySeconds: 600, reason: 'Check again' },
 			makeCtx({ threadId: 'task-thread-1', resourceId: 'task:task-1' }),
 		);
@@ -64,7 +71,8 @@ describe('createWakeupTimersTool', () => {
 			wakeupTimerService,
 		});
 
-		const result = await tool.handler(
+		const result = await invoke(
+			tool,
 			{
 				action: 'schedule',
 				delaySeconds: 600,
@@ -94,7 +102,8 @@ describe('createWakeupTimersTool', () => {
 			wakeupTimerService,
 		});
 
-		const result = await tool.handler(
+		const result = await invoke(
+			tool,
 			{ action: 'schedule', delaySeconds: 1800, reason: 'Follow up in 30 minutes' },
 			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
 		);
@@ -117,6 +126,40 @@ describe('createWakeupTimersTool', () => {
 		);
 	});
 
+	it('forwards UserError messages but hides internal infrastructure errors', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		wakeupTimerService.scheduleWakeup.mockRejectedValueOnce(
+			new UserError('Wake time must be at least 10 seconds in the future.'),
+		);
+		const userErrResult = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 5, reason: 'Too soon' },
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+		expect(userErrResult).toEqual({
+			status: 'rejected',
+			note: 'Wake time must be at least 10 seconds in the future.',
+		});
+
+		wakeupTimerService.scheduleWakeup.mockRejectedValueOnce(
+			new Error('ECONNREFUSED postgres:5432'),
+		);
+		const infraErrResult = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 600, reason: 'Check status' },
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+		expect(infraErrResult).toEqual({
+			status: 'rejected',
+			note: 'Failed to schedule wakeup timer. Try again later.',
+		});
+	});
+
 	it('cancels all pending timers when all: true is passed', async () => {
 		wakeupTimerService.cancelAllForThread.mockResolvedValue(2);
 
@@ -126,7 +169,8 @@ describe('createWakeupTimersTool', () => {
 			wakeupTimerService,
 		});
 
-		const result = await tool.handler(
+		const result = await invoke(
+			tool,
 			{ action: 'cancel', all: true },
 			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
 		);

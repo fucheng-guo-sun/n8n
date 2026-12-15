@@ -31,7 +31,10 @@ export interface ThreadNextWakeup {
 export class AgentWakeupTimerRepository {
 	private readonly table: AgentWakeupTimerTable;
 
-	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+	constructor(
+		dataSource: DataSource,
+		private readonly transactionRunner: TransactionRunner,
+	) {
 		this.table = new AgentWakeupTimerTable(dataSource, transactionRunner);
 	}
 
@@ -98,9 +101,30 @@ export class AgentWakeupTimerRepository {
 		return result;
 	}
 
+	async findAllPending(ctx: OperationContext = {}): Promise<AgentWakeupTimer[]> {
+		return await this.table.managerFor(ctx).find(AgentWakeupTimer, {
+			where: { status: 'pending' },
+			order: { wakeAt: 'ASC', createdAt: 'ASC' },
+		});
+	}
+
+	async findPendingThreadIdsByProject(
+		projectId: string,
+		ctx: OperationContext = {},
+	): Promise<string[]> {
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentWakeupTimer, 'timer')
+			.select('DISTINCT timer.threadId', 'threadId')
+			.where('timer.projectId = :projectId', { projectId })
+			.andWhere('timer.status = :status', { status: 'pending' })
+			.getRawMany<{ threadId: string }>();
+		return rows.map((row) => row.threadId);
+	}
+
 	/**
-	 * Atomically transitions a pending timer to `fired`. Returns `true` only for
-	 * the first caller, preventing duplicate agent turns on retried delivery.
+	 * Atomically transitions a pending, due timer to `fired`. Returns `true` only
+	 * for the first caller, preventing duplicate agent turns on retried delivery.
 	 */
 	async claimForFire(id: string, now: Date, ctx: OperationContext = {}): Promise<boolean> {
 		const update = await this.table
@@ -110,6 +134,7 @@ export class AgentWakeupTimerRepository {
 			.set({ status: 'fired', firedAt: now })
 			.where('id = :id', { id })
 			.andWhere('status = :status', { status: 'pending' })
+			.andWhere('wakeAt <= :now', { now })
 			.execute();
 		return (update.affected ?? 0) > 0;
 	}
@@ -133,26 +158,37 @@ export class AgentWakeupTimerRepository {
 	}
 
 	/**
-	 * Cancels all pending wakeup timers for a thread and returns the cancelled
-	 * timer ids so callers can clean up any local timers or durable jobs.
+	 * Cancels all pending wakeup timers for a thread and returns only the timer
+	 * ids that were actually transitioned from `pending` to `cancelled`.
 	 */
 	async cancelAllPendingForThread(
 		threadId: string,
 		now: Date,
 		ctx: OperationContext = {},
 	): Promise<string[]> {
-		const pending = await this.findPendingByThread(threadId, ctx);
-		if (pending.length === 0) return [];
+		return await this.transactionRunner.run(ctx, async (txCtx) => {
+			const pending = await this.findPendingByThread(threadId, txCtx);
+			if (pending.length === 0) return [];
 
-		const ids = pending.map((timer) => timer.id);
-		await this.table
-			.managerFor(ctx)
-			.createQueryBuilder()
-			.update(AgentWakeupTimer)
-			.set({ status: 'cancelled', cancelledAt: now })
-			.where('id IN (:...ids)', { ids })
-			.andWhere('status = :status', { status: 'pending' })
-			.execute();
-		return ids;
+			const ids = pending.map((timer) => timer.id);
+			const update = await this.table
+				.managerFor(txCtx)
+				.createQueryBuilder()
+				.update(AgentWakeupTimer)
+				.set({ status: 'cancelled', cancelledAt: now })
+				.where('id IN (:...ids)', { ids })
+				.andWhere('status = :status', { status: 'pending' })
+				.execute();
+
+			const affected = update.affected ?? 0;
+			if (affected === 0) return [];
+			if (affected === ids.length) return ids;
+
+			const cancelled = await this.table.managerFor(txCtx).find(AgentWakeupTimer, {
+				where: { id: In(ids), status: 'cancelled', cancelledAt: now },
+				select: { id: true },
+			});
+			return cancelled.map((timer) => timer.id);
+		});
 	}
 }

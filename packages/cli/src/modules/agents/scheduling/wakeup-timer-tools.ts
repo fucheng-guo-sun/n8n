@@ -1,5 +1,6 @@
 import type { BuiltTool } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
+import { UserError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
@@ -154,7 +155,10 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 			} catch (error) {
 				return {
 					status: 'rejected',
-					note: error instanceof Error ? error.message : 'Failed to schedule wakeup timer.',
+					note:
+						error instanceof UserError
+							? error.message
+							: 'Failed to schedule wakeup timer. Try again later.',
 				};
 			}
 		})
