@@ -860,12 +860,13 @@ describe('AgentSessionTimelinePanel', () => {
 	});
 
 	it('renders the waiting banner with scheduled wake time and emits stop when clicked', async () => {
+		const wakeAt = '2026-12-14T12:30:00.000Z';
 		getThreadDetail.mockResolvedValue({
 			...detail,
 			pendingWakeups: [
 				{
 					id: 'timer-1',
-					wakeAt: '2026-12-14T12:30:00.000Z',
+					wakeAt,
 					reason: 'Check deployment status in 30 minutes',
 					createdAt: '2026-12-14T12:00:00.000Z',
 				},
@@ -876,9 +877,29 @@ describe('AgentSessionTimelinePanel', () => {
 
 		const banner = wrapper.get('[data-test-id="agent-session-waiting-banner"]');
 		expect(banner.text()).toContain('Check deployment status in 30 minutes');
-		expect(wrapper.find('[data-test-id="agent-session-waiting-time"]').exists()).toBe(true);
+		const wakeTimeText = wrapper.get('[data-test-id="agent-session-waiting-time"]').text();
+		expect(wakeTimeText).toContain('Dec 14');
 
 		await wrapper.get('[data-test-id="agent-session-waiting-stop"]').trigger('click');
 		expect(wrapper.emitted('stop')).toHaveLength(1);
+	});
+
+	it('hides the waiting banner while an execution is actively running', async () => {
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			executions: [{ ...keyboardExecution, status: 'running' }],
+			pendingWakeups: [
+				{
+					id: 'timer-1',
+					wakeAt: '2026-12-14T12:30:00.000Z',
+					reason: 'Check deployment status',
+					createdAt: '2026-12-14T12:00:00.000Z',
+				},
+			],
+		});
+		const wrapper = mountPanel({ canStop: true });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="agent-session-waiting-banner"]').exists()).toBe(false);
 	});
 });

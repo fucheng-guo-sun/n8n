@@ -110,6 +110,9 @@ provide(AGENT_ATTACHMENT_URL_KEY, (attachmentId) =>
 const projectId = computed(() => props.projectId);
 
 const executions = ref<AgentExecution[]>([]);
+const hasRunningExecution = computed(() =>
+	executions.value.some((execution) => execution.status === 'running'),
+);
 const memory = ref<AgentThreadMemoryDto>();
 const pendingWakeups = ref<AgentWakeupTimerDto[]>([]);
 const loading = ref(true);
@@ -570,7 +573,7 @@ useKeybindings({
 			@select="onChartSelect"
 		/>
 		<div
-			v-if="!loading && nextPendingWakeup"
+			v-if="!loading && nextPendingWakeup && !hasRunningExecution"
 			:class="$style.waitingBanner"
 			data-test-id="agent-session-waiting-banner"
 		>
@@ -653,6 +656,8 @@ useKeybindings({
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils' as utils;
+
 .panel {
 	display: flex;
 	gap: var(--spacing--2xs);
@@ -708,9 +713,7 @@ useKeybindings({
 	gap: var(--spacing--2xs);
 }
 .waitingReason {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 .section {
 	display: flex;
