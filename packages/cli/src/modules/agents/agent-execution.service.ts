@@ -161,6 +161,7 @@ export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
 	pendingWakeups?: AgentWakeupTimerDto[];
+	firedWakeups?: AgentWakeupTimerDto[];
 }
 
 /** One page of a thread's turns, oldest first. */
@@ -1169,9 +1170,10 @@ export class AgentExecutionService {
 		if (!thread) return null;
 		if (!threadBelongsTo(thread, projectId, agentId, userId)) return null;
 
-		const [executions, pendingTimers] = await Promise.all([
+		const [executions, pendingTimers, firedTimers] = await Promise.all([
 			this.agentExecutionRepository.findByThreadIdOrdered(threadId),
 			this.wakeupTimerRepository?.findPendingByThread(threadId) ?? Promise.resolve([]),
+			this.wakeupTimerRepository?.findFiredSameSessionByThread?.(threadId) ?? Promise.resolve([]),
 		]);
 		await this.hydrateExecutionInputs(executions, thread.agentName, agentId);
 		await this.hydrateTimelines(agentId, threadId, executions);
@@ -1183,10 +1185,21 @@ export class AgentExecutionService {
 			...(timer.metadata ? { metadata: timer.metadata } : {}),
 			createdAt: timer.createdAt.toISOString(),
 		}));
+		const firedWakeups: AgentWakeupTimerDto[] = (firedTimers ?? []).map((timer) => ({
+			id: timer.id,
+			wakeAt: timer.wakeAt.toISOString(),
+			reason: timer.reason,
+			mode: timer.mode,
+			status: timer.status,
+			firedAt: timer.firedAt?.toISOString() ?? null,
+			...(timer.metadata ? { metadata: timer.metadata } : {}),
+			createdAt: timer.createdAt.toISOString(),
+		}));
 		return {
 			thread,
 			executions,
 			...(pendingWakeups.length > 0 ? { pendingWakeups } : {}),
+			...(firedWakeups.length > 0 ? { firedWakeups } : {}),
 		};
 	}
 

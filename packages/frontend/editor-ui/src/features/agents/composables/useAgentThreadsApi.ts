@@ -138,6 +138,7 @@ export interface ThreadDetail {
 	executions: AgentExecution[];
 	memory?: AgentThreadMemoryDto;
 	pendingWakeups?: AgentWakeupTimerDto[];
+	firedWakeups?: AgentWakeupTimerDto[];
 }
 
 export interface ThreadsPage {

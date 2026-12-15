@@ -463,7 +463,7 @@ export class AgentWakeupTimerService {
 			return 'stale';
 		}
 
-		const claimed = await this.timerRepository.claimForFire(timer.id, new Date());
+		const claimed = await this.timerRepository.claimForFire(timer.id, now);
 		if (timer.threadId) {
 			this.notifyThreadUpdated(timer.projectId, timer.agentId, timer.threadId, timer.executionId);
 		}

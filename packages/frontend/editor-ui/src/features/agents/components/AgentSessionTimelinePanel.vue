@@ -118,6 +118,7 @@ const hasRunningExecution = computed(() =>
 );
 const memory = ref<AgentThreadMemoryDto>();
 const pendingWakeups = ref<AgentWakeupTimerDto[]>([]);
+const firedWakeups = ref<AgentWakeupTimerDto[]>([]);
 const loading = ref(true);
 const selectedIndex = ref<number | null>(null);
 const highlightedIndex = ref<number | null>(null);
@@ -163,11 +164,22 @@ async function respondToBackgroundApproval(payload: AgentChatResumeDto) {
 	}
 }
 
+const firedWakeupItems = computed<TimelineItem[]>(() =>
+	firedWakeups.value.map((timer) => ({
+		id: `wakeup:${timer.id}`,
+		kind: 'wakeup',
+		executionId: `wakeup:${timer.id}`,
+		timestamp: Date.parse(timer.firedAt ?? timer.wakeAt),
+		content: timer.reason,
+		wakeupTimer: timer,
+	})),
+);
+
 const baseItems = computed<TimelineItem[]>(() =>
-	insertBackgroundTaskTimelineItems(
-		flattenExecutionsToTimelineItems(executions.value),
-		backgroundTasksToTimelineItems(allJobs.value),
-	),
+	insertBackgroundTaskTimelineItems(flattenExecutionsToTimelineItems(executions.value), [
+		...backgroundTasksToTimelineItems(allJobs.value),
+		...firedWakeupItems.value,
+	]),
 );
 
 /** Keep selection on the same item when task data arrives after execution data. */
@@ -278,6 +290,8 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.error');
 		case 'guardrail':
 			return i18n.baseText('agentSessions.timeline.guardrail');
+		case 'wakeup':
+			return i18n.baseText('agents.chat.toolNames.wakeup');
 		default:
 			return key;
 	}
@@ -411,6 +425,7 @@ function loadThreadDetail() {
 	executions.value = [];
 	memory.value = undefined;
 	pendingWakeups.value = [];
+	firedWakeups.value = [];
 	selectedFilters.value = new Set();
 	searchQuery.value = '';
 	selectTimelineItem(null);
@@ -445,6 +460,7 @@ async function fetchThreadDetail(initial: boolean) {
 		executions.value = result.executions;
 		memory.value = result.memory;
 		pendingWakeups.value = result.pendingWakeups ?? [];
+		firedWakeups.value = result.firedWakeups ?? [];
 		if (
 			pendingApprovalIdentity.value === identity &&
 			result.executions.at(-1)?.status !== 'awaiting'

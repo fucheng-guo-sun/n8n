@@ -11489,7 +11489,7 @@
 	"agents.chat.toolNames.searchText": "Search text",
 	"agents.chat.toolNames.readFile": "Read file",
 	"agents.chat.toolNames.flagMemory": "Memory noted",
-	"agents.chat.toolNames.wakeup": "Wake up",
+	"agents.chat.toolNames.wakeup": "Scheduling",
 	"agents.chat.approval.title": "Approval required",
 	"agents.chat.approval.description": "The agent wants to run the {toolName} tool.",
 	"agents.chat.approval.agentDescription": "{agentName} wants to use {toolName}",
