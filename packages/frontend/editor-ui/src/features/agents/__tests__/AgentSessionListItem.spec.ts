@@ -39,8 +39,8 @@ function makeRow(overrides: Partial<SessionTreeRow['thread']> = {}): SessionTree
 		},
 		depth: 0,
 		hasChildren: false,
-		isLastSibling: true,
-		ancestorContinues: [],
+		isLast: true,
+		guides: [],
 	};
 }
 
