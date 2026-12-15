@@ -97,7 +97,7 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 }
 
 function wakeBadgeLabel(iso: string): string {
-	return formatWakeupStatusLabel(iso, i18n);
+	return formatWakeupStatusLabel(iso, i18n, new Date(), { pending: true });
 }
 
 function failureMessage(thread: AgentExecutionThread): string {
@@ -320,6 +320,9 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				>
 					<N8nBadge leading-icon="clock" data-test-id="agent-session-wake-pill">
 						{{ wakeBadgeLabel(row.thread.nextWakeAt) }}
+						<N8nVisuallyHidden
+							>({{ formatWakeTimestamp(row.thread.nextWakeAt) }})</N8nVisuallyHidden
+						>
 					</N8nBadge>
 				</N8nTooltip>
 				<N8nBadge

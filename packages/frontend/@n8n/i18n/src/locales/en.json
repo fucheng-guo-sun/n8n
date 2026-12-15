@@ -2150,6 +2150,8 @@
 	"agentSessions.status.running": "Running",
 	"agentSessions.status.waiting": "Waiting",
 	"agentSessions.waiting.wakingUpIn": "Waking up in {duration}",
+	"agentSessions.waiting.wakingUpSoon": "Waking up soon",
+	"agentSessions.waiting.scheduledFor": "Scheduled for {time}",
 	"agentSessions.waiting.wokeUpAt": "Woke up at {time}",
 	"agentSessions.waiting.moreCount": "+{count} more",
 	"agentSessions.duration": "Duration",

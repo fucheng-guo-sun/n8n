@@ -886,7 +886,7 @@ describe('AgentSessionTimelinePanel', () => {
 		expect(wrapper.emitted('stop')).toHaveLength(1);
 	});
 
-	it('renders "Woke up at" in the banner when the wake time has passed', async () => {
+	it('renders "Waking up soon" in the banner when a pending wake time is past due', async () => {
 		getThreadDetail.mockResolvedValue({
 			...detail,
 			pendingWakeups: [
@@ -902,8 +902,7 @@ describe('AgentSessionTimelinePanel', () => {
 		await flushPromises();
 
 		const titleText = wrapper.get('[data-test-id="agent-session-waiting-title"]').text();
-		expect(titleText).toContain('Woke up at');
-		expect(titleText).toContain('Dec 14');
+		expect(titleText).toContain('Waking up soon');
 		expect(wrapper.find('[data-test-id="agent-session-waiting-time"]').exists()).toBe(false);
 	});
 

@@ -149,6 +149,7 @@ export function formatWakeupStatusLabel(
 	iso: string,
 	i18n: Pick<I18nClass, 'baseText'>,
 	now: Date = new Date(),
+	options?: { pending?: boolean; outcome?: 'fired' | 'scheduled' },
 ): string {
 	const wakeAt = new Date(iso);
 	if (Number.isNaN(wakeAt.getTime())) return '';
@@ -156,6 +157,14 @@ export function formatWakeupStatusLabel(
 	if (diffMs > 0) {
 		return i18n.baseText('agentSessions.waiting.wakingUpIn', {
 			interpolate: { duration: formatFutureDuration(diffMs) },
+		});
+	}
+	if (options?.pending) {
+		return i18n.baseText('agentSessions.waiting.wakingUpSoon');
+	}
+	if (options?.outcome === 'scheduled') {
+		return i18n.baseText('agentSessions.waiting.scheduledFor', {
+			interpolate: { time: formatWakeTimestamp(iso) },
 		});
 	}
 	return i18n.baseText('agentSessions.waiting.wokeUpAt', {

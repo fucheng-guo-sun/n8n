@@ -141,7 +141,7 @@ export function resolveToolNameForDisplay(
 	if (toolName?.trim() === WAKEUP_TOOL_NAME) {
 		const wakeAt = extractScheduledWakeAt(output);
 		if (wakeAt) {
-			const label = formatWakeupStatusLabel(wakeAt, i18n);
+			const label = formatWakeupStatusLabel(wakeAt, i18n, new Date(), { outcome: 'scheduled' });
 			if (label) return label;
 		}
 	}

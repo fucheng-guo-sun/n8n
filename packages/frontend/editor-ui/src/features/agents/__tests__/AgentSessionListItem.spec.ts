@@ -85,11 +85,11 @@ describe('AgentSessionListItem', () => {
 		expect(wakeBadge.text()).toContain('Waking up in 30m');
 	});
 
-	it('renders "Woke up at" when the wake timestamp is in the past', () => {
+	it('renders "Waking up soon" with a visually hidden timestamp when a pending wakeup is past due', () => {
 		const wrapper = mountItem({ nextWakeAt: '2026-12-14T12:30:00.000Z' });
 
 		const wakeBadge = wrapper.get('[data-test-id="agent-session-wake-pill"]');
-		expect(wakeBadge.text()).toContain('Woke up at');
+		expect(wakeBadge.text()).toContain('Waking up soon');
 		expect(wakeBadge.text()).toContain('Dec 14');
 	});
 });

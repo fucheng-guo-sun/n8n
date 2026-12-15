@@ -65,7 +65,7 @@ import {
 	useTemplateRef,
 	watch,
 } from 'vue';
-import { useDocumentVisibility } from '@vueuse/core';
+import { useDocumentVisibility, useNow } from '@vueuse/core';
 import { useKeybindings } from '@/app/composables/useKeybindings';
 
 const props = defineProps<{
@@ -527,14 +527,19 @@ watch([() => props.projectId, () => props.agentId, () => props.threadId], loadTh
 
 const searchInput = useTemplateRef<HTMLInputElement | null>('searchInput');
 
+const now = useNow({ interval: 15_000 });
 const nextPendingWakeup = computed(() => pendingWakeups.value[0] ?? null);
 
 const nextWakeupLabel = computed(() =>
-	nextPendingWakeup.value ? formatWakeupStatusLabel(nextPendingWakeup.value.wakeAt, i18n) : '',
+	nextPendingWakeup.value
+		? formatWakeupStatusLabel(nextPendingWakeup.value.wakeAt, i18n, now.value, { pending: true })
+		: '',
 );
 
 const isNextWakeupFuture = computed(() =>
-	nextPendingWakeup.value ? new Date(nextPendingWakeup.value.wakeAt).getTime() > Date.now() : false,
+	nextPendingWakeup.value
+		? new Date(nextPendingWakeup.value.wakeAt).getTime() > now.value.getTime()
+		: false,
 );
 
 useKeybindings({
