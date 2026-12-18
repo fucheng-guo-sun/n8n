@@ -999,6 +999,10 @@ const attachmentGroupRef =
 const backgroundJobCard = useTemplateRef<HTMLDivElement>('backgroundJobCard');
 const backgroundJobStopButton =
 	useTemplateRef<InstanceType<typeof N8nButton>>('backgroundJobStopButton');
+const pendingWakeupsCard = useTemplateRef<HTMLDivElement>('pendingWakeupsCard');
+const pendingWakeupsStopButton = useTemplateRef<InstanceType<typeof N8nButton>>(
+	'pendingWakeupsStopButton',
+);
 const approvalCards = useTemplateRef<HTMLDivElement>('approvalCards');
 
 function focusInput(options?: FocusOptions) {
@@ -1050,6 +1054,8 @@ watch(
 	[
 		showBackgroundJobs,
 		canStopBackgroundJobs,
+		showPendingWakeups,
+		cancellingWakeups,
 		hasDockedCard,
 		() => props.projectId,
 		() => props.agentId,
@@ -1057,8 +1063,15 @@ watch(
 		() => props.visible,
 	],
 	async (
-		[shown, stopShown, approvalsShown, ...target],
-		[wasShown, stopWasShown, approvalsWereShown, ...previousTarget],
+		[shown, stopShown, wakeupsShown, wakeupsCancelling, approvalsShown, ...target],
+		[
+			wasShown,
+			stopWasShown,
+			wakeupsWereShown,
+			wakeupsWereCancelling,
+			approvalsWereShown,
+			...previousTarget
+		],
 		onCleanup,
 	) => {
 		const removedFocusedControl =
@@ -1066,6 +1079,12 @@ watch(
 			(!stopShown &&
 				stopWasShown &&
 				backgroundJobStopButton.value?.$el === document.activeElement) ||
+			(!wakeupsShown &&
+				wakeupsWereShown &&
+				pendingWakeupsCard.value?.contains(document.activeElement)) ||
+			(wakeupsCancelling &&
+				!wakeupsWereCancelling &&
+				pendingWakeupsStopButton.value?.$el === document.activeElement) ||
 			(!approvalsShown &&
 				approvalsWereShown &&
 				approvalCards.value?.contains(document.activeElement));
@@ -2284,6 +2303,7 @@ onBeforeUnmount(() => {
 				</div>
 				<div
 					v-if="showPendingWakeups"
+					ref="pendingWakeupsCard"
 					:class="$style.backgroundJobs"
 					data-testid="agent-wakeup-timers"
 				>
@@ -2340,6 +2360,7 @@ onBeforeUnmount(() => {
 									</span>
 								</N8nLink>
 								<N8nButton
+									ref="pendingWakeupsStopButton"
 									variant="ghost"
 									size="small"
 									:class="$style.jobStopButton"
